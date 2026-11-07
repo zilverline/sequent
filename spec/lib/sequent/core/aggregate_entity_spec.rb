@@ -74,6 +74,10 @@ module AggregateEntitySpec
       Discount.new(self, discount_id, line, percentage)
     end
 
+    def invariants!
+      fail 'total exceeds 1000' if total > 1000
+    end
+
     on InvoiceCreated do
       @total = 0
     end
@@ -117,6 +121,10 @@ module AggregateEntitySpec
 
     def apply_event_without_line_id
       apply InvoiceCreated
+    end
+
+    def invariants!
+      fail 'amount must not be negative' if amount.negative?
     end
 
     on LineAdded, LineAmountChanged do |event|
@@ -538,6 +546,63 @@ describe Sequent::Core::AggregateEntity do
 
         expect_restored(repository.load_aggregate(invoice_id, AggregateEntitySpec::Invoice))
       end
+    end
+  end
+
+  context 'equality' do
+    let!(:line) { invoice.add_line('line-1', 10) }
+
+    it 'compares entities by class, aggregate and id' do
+      reloaded = reload(invoice).fetch_entity('line-1')
+
+      expect(reloaded).not_to be(line)
+      expect(reloaded).to eq(line)
+      expect(reloaded).to eql(line)
+      expect(reloaded.hash).to eq(line.hash)
+      expect([line, reloaded].uniq).to eq([line])
+      expect(invoice.add_line('line-2', 10)).not_to eq(line)
+      expect(AggregateEntitySpec::Invoice.new(Sequent.new_uuid).add_line('line-1', 10)).not_to eq(line)
+    end
+
+    it 'compares aggregate roots by class and id' do
+      expect(reload(invoice)).to eq(invoice)
+      expect(reload(invoice).hash).to eq(invoice.hash)
+      expect(AggregateEntitySpec::Invoice.new(Sequent.new_uuid)).not_to eq(invoice)
+      expect(AggregateEntitySpec::StrictInvoice.new(invoice_id)).not_to eq(invoice)
+    end
+  end
+
+  context 'invariants' do
+    let!(:line) { invoice.add_line('line-1', 10) }
+
+    it 'checks the invariants of the entities, then those of the aggregate root' do
+      line.change_amount(-1)
+      invoice.add_line('line-2', 2000)
+
+      expect { invoice.check_invariants! }.to raise_error('amount must not be negative')
+
+      line.change_amount(1)
+      expect { invoice.check_invariants! }.to raise_error('total exceeds 1000')
+    end
+
+    it 'does not check removed entities' do
+      line.change_amount(-1)
+      line.remove
+
+      expect { invoice.check_invariants! }.not_to raise_error
+    end
+
+    it 'fails the commit of an aggregate with an invalid entity' do
+      line.change_amount(-1)
+      repository = Sequent.aggregate_repository
+      repository.add_aggregate(invoice)
+
+      expect { repository.commit(Sequent::Core::Command.new(aggregate_id: invoice_id)) }
+        .to raise_error(Sequent::Core::AggregateInvariantViolationError) do |error|
+          expect(error.cause.message).to eq('amount must not be negative')
+        end
+    ensure
+      Sequent.aggregate_repository.clear!
     end
   end
 

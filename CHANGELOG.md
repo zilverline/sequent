@@ -345,6 +345,10 @@ same API behaves differently), `Deprecated:`, `Feature:` and `Bug:`.
   files of the Sequent 8 event store.
   See [Migrations](https://www.sequent.io/docs/concepts/migrations.html).
 
+- Behaviour: two aggregate roots are equal (`==`, `eql?` and `hash`)
+  when they are of the same class and have the same id, instead of only
+  when they are the same instance.
+
 - Breaking: storing events no longer starts a subtransaction to report
   a unique key held by another aggregate. A transaction that stored
   events more than 64 times overflowed PostgreSQL's subtransaction
@@ -399,10 +403,11 @@ same API behaves differently), `Deprecated:`, `Feature:` and `Bug:`.
   loaded](https://www.sequent.io/docs/concepts/snapshotting.html#snapshots-that-cannot-be-loaded).
 
 - Feature: the `AggregateRepository` calls `invariants!` on an aggregate
-  after loading it and before committing its events. An aggregate
-  overrides it to check its state, and the
-  `aggregate_invariant_violation_handler` setting decides what happens
-  when it raises. See [Checking
+  after loading it and before committing its events, first on each of
+  its entities and then on the aggregate root, through
+  `check_invariants!`. An aggregate overrides it to check its state,
+  and the `aggregate_invariant_violation_handler` setting decides what
+  happens when it raises. See [Checking
   invariants](https://www.sequent.io/docs/concepts/aggregate-root.html#checking-invariants).
 
 - Feature: Sequent supports zero-downtime deployments (rolling
@@ -456,8 +461,8 @@ same API behaves differently), `Deprecated:`, `Feature:` and `Bug:`.
   (`EventStore#register_types!`).
 
 - Feature: `before_apply`, `after_apply` and `around_apply` hooks run
-  code before, after or around each event an aggregate root applies,
-  but not when it is loaded. See [hooks around applying
+  code before, after or around each event an aggregate root or entity
+  applies, but not when it is loaded. See [hooks around applying
   events](https://www.sequent.io/docs/concepts/aggregate-root.html#hooks-around-applying-events).
 
 - Feature: entities inside an aggregate can apply their own events by

@@ -12,8 +12,18 @@ module ApplyHooksSpec
   class SpecialChanged < Changed; end
   class Ignored < Sequent::Event; end
 
+  class ItemAdded < Sequent::Event
+    attrs item_id: String
+  end
+
+  class ItemChanged < Sequent::Event
+    attrs item_id: String, value: Integer
+  end
+
   class Root < Sequent::AggregateRoot
     attr_reader :value
+
+    children :items, 'Item'
 
     before_apply { |event| calls << [:before_block, event.class] }
     before_apply :record_before, only: Changed
@@ -73,6 +83,28 @@ module ApplyHooksSpec
 
   class SubRoot < Root
     after_apply { |event| calls << [:sub_after, event.class] }
+  end
+
+  class Item < Sequent::AggregateEntity
+    attr_reader :value
+
+    entity_id :item_id, created_by: ItemAdded
+
+    before_apply { |event| aggregate_root.calls << [:item_before, event.class, @value] }
+    after_apply { |event| aggregate_root.calls << [:item_after, event.class, @value] }
+
+    def initialize(root, item_id)
+      super
+      apply ItemAdded
+    end
+
+    def change(value)
+      apply ItemChanged, value:
+    end
+
+    on ItemChanged do |event|
+      @value = event.value
+    end
   end
 
   class Guarded < Sequent::AggregateRoot
@@ -196,6 +228,35 @@ describe Sequent::Core::Helpers::ApplyHooks do
 
     expect(loaded.value).to eq(1)
     expect(loaded.calls).to eq([[:applied, 1]])
+  end
+
+  it 'runs the hooks of the aggregate root around those of the entity that applies the event' do
+    item = ApplyHooksSpec::Item.new(root, 'item-1')
+    root.calls.clear
+
+    item.change(5)
+
+    expect(root.calls).to eq(
+      [
+        [:before_block, ApplyHooksSpec::ItemChanged],
+        [:around_method_in, ApplyHooksSpec::ItemChanged],
+        [:around_block_in, ApplyHooksSpec::ItemChanged],
+        [:item_before, ApplyHooksSpec::ItemChanged, nil],
+        [:item_after, ApplyHooksSpec::ItemChanged, 5],
+        [:around_block_out, ApplyHooksSpec::ItemChanged],
+        [:around_method_out, ApplyHooksSpec::ItemChanged],
+        [:after, ApplyHooksSpec::ItemChanged, nil],
+      ],
+    )
+  end
+
+  it 'runs the hooks of an entity for its created_by event' do
+    ApplyHooksSpec::Item.new(root, 'item-1')
+
+    expect(root.calls).to include(
+      [:item_before, ApplyHooksSpec::ItemAdded, nil],
+      [:item_after, ApplyHooksSpec::ItemAdded, nil],
+    )
   end
 
   it 'runs the inherited hooks before those of the subclass' do

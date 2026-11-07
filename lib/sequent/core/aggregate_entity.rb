@@ -1,156 +1,9 @@
 # frozen_string_literal: true
 
-require_relative 'helpers/message_handler'
-require_relative 'helpers/autoset_attributes'
-require_relative 'helpers/apply_if_changed'
+require_relative 'entity'
 
 module Sequent
   module Core
-    ##
-    # A read-only view of entities, keyed by id.
-    class Entities
-      include Enumerable
-
-      def initialize(entities)
-        @entities = entities
-      end
-
-      def [](id)
-        @entities[id]
-      end
-
-      def fetch(id, ...)
-        @entities.fetch(id, ...)
-      end
-
-      def key?(id)
-        @entities.key?(id)
-      end
-
-      def ids
-        @entities.keys
-      end
-
-      def each(&block)
-        return enum_for(:each) unless block
-
-        @entities.each_value(&block)
-        self
-      end
-
-      def size
-        @entities.size
-      end
-
-      def empty?
-        @entities.empty?
-      end
-    end
-
-    ##
-    # Declares the entities an aggregate root or entity is the parent of, and defines a reader for
-    # them:
-    #
-    #   class InvoiceLine < Sequent::AggregateEntity
-    #     children :discounts, 'Discount'
-    #     child :delivery_address, 'DeliveryAddress'
-    #   end
-    #
-    # +children+ returns an Entities, +child+ the single child or nil. The class can be given as a
-    # class or as its name, which is resolved on first use in the namespace of the declaring class and
-    # the namespaces around it, so the classes of an aggregate can be defined in any order.
-    #
-    # The children of the aggregate root are the entities without a parent. Together the declarations
-    # define which entities an aggregate root contains, and which parents they can have.
-    #
-    module EntityChildren
-      class ChildDeclaration
-        attr_reader :name, :declarer
-
-        def initialize(name, reference, single, declarer)
-          @name = name
-          @reference = reference
-          @single = single
-          @declarer = declarer
-        end
-
-        def single?
-          @single
-        end
-
-        def entity_class
-          @entity_class ||= resolve
-        end
-
-        private
-
-        def resolve
-          entity_class = @reference.is_a?(Class) ? @reference : resolve_name(@reference.to_s)
-          fail "#{declarer} declares #{name} as #{@reference}, which is not defined" if entity_class.nil?
-          unless entity_class.is_a?(Class) && entity_class < AggregateEntity
-            fail "#{declarer} declares #{name} as #{entity_class}, which is not a Sequent::Core::AggregateEntity"
-          end
-
-          entity_class
-        end
-
-        def resolve_name(name)
-          first, *rest = name.delete_prefix('::').split('::')
-          scope = scopes(name).find { |namespace| namespace.const_defined?(first, false) }
-          return nil if scope.nil?
-
-          rest.reduce(scope.const_get(first, false)) do |namespace, part|
-            return nil unless namespace.is_a?(Module) && namespace.const_defined?(part, false)
-
-            namespace.const_get(part, false)
-          end
-        end
-
-        def scopes(name)
-          return [Object] if name.start_with?('::') || declarer.name.nil?
-
-          parts = declarer.name.split('::')
-          parts.size.downto(1).map { |size| Object.const_get(parts.take(size).join('::')) } + [Object]
-        end
-      end
-
-      module ClassMethods
-        def children(name, entity_class)
-          declare_child(name, entity_class, single: false)
-        end
-
-        def child(name, entity_class)
-          declare_child(name, entity_class, single: true)
-        end
-
-        private
-
-        def declare_child(name, reference, single:)
-          unless reference.is_a?(Class) || reference.is_a?(String) || reference.is_a?(Symbol)
-            fail ArgumentError, "#{reference} is not a class or the name of a class"
-          end
-          fail ArgumentError, "#{self} already defines #{name}" if method_defined?(name)
-
-          declaration = ChildDeclaration.new(name, reference, single, self)
-          self.child_declarations = [*child_declarations, declaration].freeze
-
-          define_method(name) do
-            children = aggregate_root.__send__(:children_of, children_key, declaration.entity_class)
-            single ? children.each_value.first : Entities.new(children)
-          end
-        end
-      end
-
-      def self.included(host_class)
-        host_class.extend(ClassMethods)
-
-        host_class.class_attribute :child_declarations,
-                                   default: [].freeze,
-                                   instance_reader: false,
-                                   instance_writer: false
-      end
-    end
-
     ##
     # The entity classes of an aggregate root and the parents they can have, collected from the
     # +children+ and +child+ declarations of the aggregate root and its entities.
@@ -274,10 +127,10 @@ module Sequent
         sequent_children.key?(parent_id)
       end
 
-      # +created_entity+ is the entity that applies its +created_by+ event from its +initialize+. That
-      # instance is added to the aggregate, while a +created_by+ event loaded from the event store
-      # allocates a new one.
-      def route_to_entities(event, created_entity)
+      # +applying_entity+ is the entity that applies the event, if any. When that is the +created_by+
+      # event, from its +initialize+, that instance is added to the aggregate, while a +created_by+
+      # event loaded from the event store allocates a new one.
+      def route_to_entities(event, applying_entity)
         self.class.entity_configuration.entity_classes.each do |entity_class|
           next unless entity_class.routes?(event)
 
@@ -286,17 +139,17 @@ module Sequent
             fail "#{event.class} has no attribute #{id_attribute} to route it to a #{entity_class} of #{self}"
           end
 
-          route_to_entity(entity_class, event.public_send(id_attribute), event, created_entity)
+          route_to_entity(entity_class, event.public_send(id_attribute), event, applying_entity)
         end
       end
 
-      def route_to_entity(entity_class, id, event, created_entity)
+      def route_to_entity(entity_class, id, event, applying_entity)
         if entity_class.creates?(event)
           fail "#{self} already has an entity #{id}" if sequent_entities.key?(id)
 
-          entity = if created_entity.instance_of?(entity_class) && created_entity.aggregate_root.equal?(self) &&
-                      created_entity.id == id
-                     created_entity
+          entity = if applying_entity.instance_of?(entity_class) && applying_entity.aggregate_root.equal?(self) &&
+                      applying_entity.id == id
+                     applying_entity
                    else
                      entity_class.allocate
                    end
@@ -397,10 +250,7 @@ module Sequent
     # before any other event.
     #
     class AggregateEntity
-      include Helpers::MessageHandler
-      include Helpers::AutosetAttributes
-      include Helpers::ApplyIfChanged
-      include EntityChildren
+      include Entity
 
       class_attribute :entity_id_attribute,
                       :created_by,
@@ -481,11 +331,11 @@ module Sequent
         parent_id.nil? ? aggregate_root : aggregate_root.fetch_entity(parent_id)
       end
 
-      def to_s
-        "#{self.class.name}: #{@id}"
-      end
-
       protected
+
+      def identity
+        [aggregate_root.id, id]
+      end
 
       def apply(event_class, params = {})
         unless aggregate_root.class.contains_entity?(self.class)
@@ -512,7 +362,7 @@ module Sequent
         )
         fail "#{self.class} does not handle #{event_class}" unless self.class.routes?(event)
 
-        aggregate_root.__send__(:apply_entity_event, event, attached? ? nil : self)
+        aggregate_root.__send__(:apply_entity_event, event, self)
       end
 
       private

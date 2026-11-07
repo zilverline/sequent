@@ -288,7 +288,7 @@ module Sequent
 
       def check_invariants(aggregate, phase)
         begin
-          aggregate.invariants!
+          aggregate.check_invariants!
         rescue StandardError => e
           Sequent.configuration.aggregate_invariant_violation_handler.call(aggregate, e, phase)
         end

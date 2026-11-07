@@ -1,11 +1,8 @@
 # frozen_string_literal: true
 
 require 'base64'
-require_relative 'helpers/message_handler'
-require_relative 'helpers/autoset_attributes'
 require_relative 'helpers/unique_keys'
-require_relative 'helpers/apply_hooks'
-require_relative 'helpers/apply_if_changed'
+require_relative 'entity'
 require_relative 'aggregate_entity'
 require_relative 'stream_record'
 require_relative 'aggregate_roots'
@@ -63,14 +60,10 @@ module Sequent
     # +load_from_history+ functionality to be loaded_from_history, meaning a stream of events.
     #
     class AggregateRoot
-      include Helpers::MessageHandler
-      include Helpers::AutosetAttributes
+      include Entity
       include Helpers::UniqueKeys
-      include Helpers::ApplyHooks
-      include Helpers::ApplyIfChanged
       include SnapshotConfiguration
       include EntityRegistry
-      include EntityChildren
       extend ActiveSupport::DescendantsTracker
 
       # +stored_sequence_number+ is the sequence number of the last event of this aggregate in the event store, as far
@@ -140,13 +133,12 @@ module Sequent
         aggregate_root
       end
 
-      def to_s
-        "#{self.class.name}: #{@id}"
+      # Checks the invariants of the entities of this aggregate, then those of the aggregate root itself, which can
+      # then rely on the state of each entity being valid.
+      def check_invariants!
+        sequent_entities.each_value(&:invariants!)
+        invariants!
       end
-
-      # Override to raise when the state of this aggregate is invalid. The AggregateRepository calls it after loading
-      # the aggregate from the event store and before committing its uncommitted events.
-      def invariants!; end
 
       def event_stream
         EventStream.new(
@@ -196,12 +188,16 @@ module Sequent
       end
 
       def apply_event(event)
-        route_to_entities(event, take_created_entity)
+        route_to_entities(event, take_applying_entity)
         handle_message(event)
         @sequence_number = event.sequence_number + 1
       end
 
       protected
+
+      def identity
+        id
+      end
 
       def build_event(event, params = {})
         event.new(params.merge({aggregate_id: @id, sequence_number: @sequence_number}))
@@ -215,7 +211,17 @@ module Sequent
       #
       def apply(event, params = {})
         event = build_event(event, params) if event.is_a?(Class)
-        run_apply_hooks(event) { apply_event(event) }
+        applying_entity = take_applying_entity
+        run_apply_hooks(event) do
+          if applying_entity
+            applying_entity.__send__(:run_apply_hooks, event) do
+              @sequent_applying_entity = applying_entity
+              apply_event(event)
+            end
+          else
+            apply_event(event)
+          end
+        end
         @uncommitted_events << event
         Sequent.configuration.aggregate_observers.each { |observer| observer.handle_message(event) }
       end
@@ -224,15 +230,15 @@ module Sequent
 
       # The entity is passed in an instance variable so +apply+ and +apply_event+, which subclasses may
       # override, keep their signatures.
-      def apply_entity_event(event, created_entity)
-        @sequent_created_entity = created_entity
+      def apply_entity_event(event, applying_entity)
+        @sequent_applying_entity = applying_entity
         apply(event)
       ensure
-        take_created_entity
+        take_applying_entity
       end
 
-      def take_created_entity
-        remove_instance_variable(:@sequent_created_entity) if instance_variable_defined?(:@sequent_created_entity)
+      def take_applying_entity
+        remove_instance_variable(:@sequent_applying_entity) if instance_variable_defined?(:@sequent_applying_entity)
       end
     end
   end

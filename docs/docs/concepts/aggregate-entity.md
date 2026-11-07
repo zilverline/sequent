@@ -171,6 +171,27 @@ an instance of a class that declares the entity as `children` or `child`, which 
 a parent is the aggregate root, and it must not be the entity or one of its children. An entity with
 children cannot be removed.
 
+## Invariants
+
+An entity can override `invariants!` to raise when its state is invalid, like an
+[AggregateRoot](aggregate-root.html#checking-invariants). The AggregateRepository checks the
+invariants of all entities of an aggregate before those of its aggregate root, so the aggregate root
+can check the rules that span several entities and rely on each entity being valid.
+
+## Hooks around applying events
+
+An entity can declare `before_apply`, `after_apply` and `around_apply` hooks, like an
+[AggregateRoot](aggregate-root.html#hooks-around-applying-events). They run for the events the entity
+applies, its `created_by` event included, inside the hooks of the aggregate root, and only when the
+event is applied, not when the aggregate is loaded.
+
+## Equality
+
+An entity is equal to another entity of the same class with the same id in the same aggregate, also
+when it is another instance, for example after the aggregate was loaded again. An aggregate root is
+equal to another aggregate root of the same class with the same id. Both can be used as keys of a
+`Hash`.
+
 ## Snapshots
 
 Entities are part of the state of the aggregate root, so a [snapshot](snapshotting.html) contains

@@ -128,8 +128,10 @@ class User < Sequent::AggregateRoot
 end
 ```
 
-The [AggregateRepository](aggregate-repository.html) calls it after loading the AggregateRoot from the event store,
-and when committing an AggregateRoot that has uncommitted events, before these events are stored.
+The [AggregateRepository](aggregate-repository.html) checks it after loading the AggregateRoot from the event store,
+and when committing an AggregateRoot that has uncommitted events, before these events are stored. It does so by
+calling `check_invariants!`, which first calls `invariants!` on each [entity](aggregate-entity.html) of the
+AggregateRoot, and then on the AggregateRoot itself.
 Any `StandardError` raised is passed to the `aggregate_invariant_violation_handler` of the
 [configuration](configuration.html), together with the AggregateRoot and the phase, `:load` or `:commit`. By default
 it raises a `Sequent::Core::AggregateInvariantViolationError` with the `aggregate_type`, `aggregate_id` and `phase`,
@@ -169,6 +171,9 @@ outermost, the event and the after hooks. Hooks are inherited by subclasses.
 When a hook raises, the event is not added to the uncommitted events. An after hook runs once the
 event has changed the state, so the AggregateRoot must not be used after it raises, as after any
 failed command. An around hook must continue: an event it does not apply raises.
+
+An event that an [entity](aggregate-entity.html) applies runs the hooks of the AggregateRoot around
+those of the entity.
 
 ## Deleting an AggregateRoot
 
