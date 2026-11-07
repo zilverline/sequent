@@ -460,6 +460,15 @@ same API behaves differently), `Deprecated:`, `Feature:` and `Bug:`.
   but not when it is loaded. See [hooks around applying
   events](https://www.sequent.io/docs/concepts/aggregate-root.html#hooks-around-applying-events).
 
+- Feature: entities inside an aggregate can apply their own events by
+  inheriting from `Sequent::AggregateEntity`. The aggregate root and its
+  entities declare their children with `children` and `child`, by class
+  or by name, so the classes can be defined in any order. The aggregate
+  root keeps its entities by their id, stores their events and routes
+  the events back to them when it is loaded, and includes them in its
+  snapshot. An entity can move to another parent. See
+  [AggregateEntity](https://www.sequent.io/docs/concepts/aggregate-entity.html).
+
 - Feature: attributes can be typed with anonymous classes and any other
   type whose `to_s` is not a constant path.
 

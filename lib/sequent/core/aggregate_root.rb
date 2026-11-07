@@ -5,6 +5,8 @@ require_relative 'helpers/message_handler'
 require_relative 'helpers/autoset_attributes'
 require_relative 'helpers/unique_keys'
 require_relative 'helpers/apply_hooks'
+require_relative 'helpers/apply_if_changed'
+require_relative 'aggregate_entity'
 require_relative 'stream_record'
 require_relative 'aggregate_roots'
 
@@ -65,7 +67,10 @@ module Sequent
       include Helpers::AutosetAttributes
       include Helpers::UniqueKeys
       include Helpers::ApplyHooks
+      include Helpers::ApplyIfChanged
       include SnapshotConfiguration
+      include EntityRegistry
+      include EntityChildren
       extend ActiveSupport::DescendantsTracker
 
       # +stored_sequence_number+ is the sequence number of the last event of this aggregate in the event store, as far
@@ -191,6 +196,7 @@ module Sequent
       end
 
       def apply_event(event)
+        route_to_entities(event, take_created_entity)
         handle_message(event)
         @sequence_number = event.sequence_number + 1
       end
@@ -214,27 +220,19 @@ module Sequent
         Sequent.configuration.aggregate_observers.each { |observer| observer.handle_message(event) }
       end
 
-      # Only apply the event if one of the attributes of the event changed
-      #
-      # on NameSet do |event|
-      #   @first_name = event.first_name
-      #   @last_name = event.last_name
-      # end
-      #
-      # # The event is applied
-      # apply_if_changed NameSet, first_name: 'Ben', last_name: 'Vonk'
-      #
-      # # This event is not applied
-      # apply_if_changed NameSet, first_name: 'Ben', last_name: 'Vonk'
-      #
-      def apply_if_changed(event_class, args = {})
-        if args.empty?
-          apply event_class
-        elsif self.class
-            .event_attribute_keys(event_class)
-            .any? { |k| instance_variable_get(:"@#{k}") != args[k.to_sym] }
-          apply event_class, args
-        end
+      private
+
+      # The entity is passed in an instance variable so +apply+ and +apply_event+, which subclasses may
+      # override, keep their signatures.
+      def apply_entity_event(event, created_entity)
+        @sequent_created_entity = created_entity
+        apply(event)
+      ensure
+        take_created_entity
+      end
+
+      def take_created_entity
+        remove_instance_variable(:@sequent_created_entity) if instance_variable_defined?(:@sequent_created_entity)
       end
     end
   end

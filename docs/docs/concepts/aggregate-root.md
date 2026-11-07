@@ -208,3 +208,6 @@ end
 **Recommendations:**
 Ensure you only apply **valid** state. We have found defensive programming in an AggregateRoot to be very helpful.
 {: .notice--info}
+
+An entity inside the aggregate can apply events of its own, which the AggregateRoot stores and routes
+back to it on loading. See [AggregateEntity](aggregate-entity.html).

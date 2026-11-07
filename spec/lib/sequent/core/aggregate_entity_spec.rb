@@ -1,0 +1,629 @@
+# frozen_string_literal: true
+
+require 'spec_helper'
+
+module AggregateEntitySpec
+  class InvoiceCreated < Sequent::Event; end
+
+  class LineAdded < Sequent::Event
+    attrs line_id: String, amount: Integer
+  end
+
+  class LineAmountChanged < Sequent::Event
+    attrs line_id: String, amount: Integer
+  end
+
+  class LineRemoved < Sequent::Event
+    attrs line_id: String
+  end
+
+  class LineDescriptionSet < Sequent::Event
+    attrs line_id: String, description: String
+  end
+
+  class LineNoted < Sequent::Event
+    attrs line_id: String, note: String
+  end
+
+  class DiscountAdded < Sequent::Event
+    attrs discount_id: String, line_id: String, percentage: Integer
+  end
+
+  class DiscountMoved < Sequent::Event
+    attrs discount_id: String, line_id: String
+  end
+
+  class DiscountRemoved < Sequent::Event
+    attrs discount_id: String
+  end
+
+  class DeliveryAddressAdded < Sequent::Event
+    attrs address_id: String, line_id: String, street: String
+  end
+
+  class GroupAdded < Sequent::Event
+    attrs group_id: String, parent_group_id: String
+  end
+
+  class GroupMoved < Sequent::Event
+    attrs group_id: String, parent_group_id: String
+  end
+
+  class EventWithoutLineId < Sequent::Event
+    attrs amount: Integer
+  end
+
+  class Invoice < Sequent::AggregateRoot
+    attr_reader :total
+
+    enable_snapshots default_threshold: 100
+
+    children :lines, 'Line'
+    children :unassigned_discounts, 'Discount'
+
+    def initialize(id)
+      super
+      apply InvoiceCreated
+    end
+
+    def add_line(line_id, amount)
+      Line.new(self, line_id, amount)
+    end
+
+    def add_discount(discount_id, line, percentage)
+      Discount.new(self, discount_id, line, percentage)
+    end
+
+    on InvoiceCreated do
+      @total = 0
+    end
+
+    on LineAdded, LineAmountChanged, LineRemoved do
+      @total = lines.sum(&:amount)
+    end
+  end
+
+  class StrictInvoice < Sequent::AggregateRoot
+    children :lines, 'Line'
+  end
+
+  class Line < Sequent::AggregateEntity
+    attr_reader :amount, :description
+
+    entity_id :line_id, created_by: LineAdded, removed_by: LineRemoved
+    children :discounts, 'Discount'
+    child :delivery_address, 'DeliveryAddress'
+
+    def initialize(invoice, line_id, amount)
+      super(invoice, line_id)
+      apply LineAdded, amount:
+    end
+
+    def change_amount(amount)
+      apply LineAmountChanged, amount:
+    end
+
+    def describe(description)
+      apply_if_changed LineDescriptionSet, description:
+    end
+
+    def remove
+      apply LineRemoved
+    end
+
+    def apply_unhandled_event
+      apply LineNoted, note: 'unhandled'
+    end
+
+    def apply_event_without_line_id
+      apply InvoiceCreated
+    end
+
+    on LineAdded, LineAmountChanged do |event|
+      @amount = event.amount
+    end
+
+    on LineDescriptionSet do |event|
+      @description = event.description
+    end
+  end
+
+  class Discount < Sequent::AggregateEntity
+    attr_reader :percentage
+
+    entity_id :discount_id, created_by: DiscountAdded, removed_by: DiscountRemoved
+    parent :line, id: :line_id
+
+    def initialize(invoice, discount_id, line, percentage)
+      super(invoice, discount_id)
+      apply DiscountAdded, line_id: line.id, percentage:
+    end
+
+    def move_to(parent)
+      apply DiscountMoved, line_id: parent&.id
+    end
+
+    def remove
+      apply DiscountRemoved
+    end
+
+    on DiscountAdded do |event|
+      @line_id = event.line_id
+      @percentage = event.percentage
+    end
+
+    on DiscountMoved do |event|
+      @line_id = event.line_id
+    end
+  end
+
+  class DeliveryAddress < Sequent::AggregateEntity
+    entity_id :address_id, created_by: DeliveryAddressAdded
+    parent :line, id: :line_id
+
+    def initialize(invoice, address_id, line)
+      super(invoice, address_id)
+      apply DeliveryAddressAdded, line_id: line.id, street: 'Main street'
+    end
+
+    on DeliveryAddressAdded do |event|
+      @line_id = event.line_id
+    end
+  end
+
+  class Folder < Sequent::AggregateRoot
+    child :root_group, 'Group'
+  end
+
+  class Group < Sequent::AggregateEntity
+    entity_id :group_id, created_by: GroupAdded
+    parent :parent_group, id: :parent_group_id
+    children :groups, 'Group'
+
+    def initialize(folder, group_id, parent_group)
+      super(folder, group_id)
+      apply GroupAdded, parent_group_id: parent_group&.id
+    end
+
+    def move_to(parent_group)
+      apply GroupMoved, parent_group_id: parent_group.id
+    end
+
+    on GroupAdded, GroupMoved do |event|
+      @parent_group_id = event.parent_group_id
+    end
+  end
+
+  class InvoiceWithOtherLines < Sequent::AggregateRoot
+    children :lines_not_applying_their_creation, 'LineNotApplyingItsCreation'
+    children :lines_applying_another_event_first, 'LineApplyingAnotherEventFirst'
+  end
+
+  class LineNotApplyingItsCreation < Sequent::AggregateEntity
+    entity_id :line_id, created_by: LineAdded
+  end
+
+  class LineApplyingAnotherEventFirst < Sequent::AggregateEntity
+    entity_id :line_id, created_by: LineRemoved
+
+    def initialize(invoice, line_id)
+      super
+      apply LineAmountChanged, amount: 1
+    end
+
+    on LineAmountChanged do
+    end
+  end
+
+  class SpecialLine < Line; end
+
+  module Nested
+    class Root < Sequent::AggregateRoot
+      children :lines, 'Line'
+      children :outer_discounts, '::AggregateEntitySpec::Discount'
+    end
+
+    class Line < Sequent::AggregateEntity
+      entity_id :line_id, created_by: LineAdded
+    end
+  end
+end
+
+describe Sequent::Core::AggregateEntity do
+  let(:invoice_id) { Sequent.new_uuid }
+  let(:invoice) { AggregateEntitySpec::Invoice.new(invoice_id) }
+
+  def reload(aggregate)
+    AggregateEntitySpec::Invoice.load_from_history(:stream, aggregate.uncommitted_events)
+  end
+
+  context 'creating an entity' do
+    it 'returns the entity, added to the aggregate root' do
+      line = invoice.add_line('line-1', 10)
+
+      expect(line.id).to eq('line-1')
+      expect(line.amount).to eq(10)
+      expect(line.aggregate_root).to be(invoice)
+      expect(line.parent).to be(invoice)
+      expect(invoice.entity('line-1')).to be(line)
+      expect(invoice.lines.fetch('line-1')).to be(line)
+    end
+
+    it 'applies the created_by event to the aggregate root' do
+      invoice.add_line('line-1', 10)
+
+      event = invoice.uncommitted_events.last
+      expect(event).to be_a(AggregateEntitySpec::LineAdded)
+      expect(event.attributes).to include(aggregate_id: invoice_id, sequence_number: 2, line_id: 'line-1', amount: 10)
+      expect(invoice.sequence_number).to eq(3)
+    end
+
+    it 'routes the event to the entity before the handlers of the aggregate root' do
+      invoice.add_line('line-1', 10)
+      invoice.add_line('line-2', 5)
+
+      expect(invoice.total).to eq(15)
+    end
+
+    it 'notifies the aggregate observers' do
+      observer = double('observer', handle_message: nil)
+      allow(Sequent.configuration).to receive(:aggregate_observers).and_return([observer])
+
+      invoice.add_line('line-1', 10)
+
+      expect(observer).to have_received(:handle_message).with(an_instance_of(AggregateEntitySpec::LineAdded))
+    end
+
+    it 'fails for an id the aggregate already has, also for another entity class' do
+      line = invoice.add_line('line-1', 10)
+
+      expect { invoice.add_line('line-1', 5) }.to raise_error(/already has an entity line-1/)
+      expect { invoice.add_discount('line-1', line, 10) }.to raise_error(/already has an entity line-1/)
+      expect(invoice.uncommitted_events.size).to eq(2)
+    end
+
+    it 'fails without the aggregate root' do
+      line = invoice.add_line('line-1', 10)
+
+      expect do
+        AggregateEntitySpec::Line.new(line, 'line-2', 5)
+      end.to raise_error(ArgumentError, /must be created with its aggregate root/)
+    end
+
+    it 'fails when initialize does not apply the created_by event' do
+      invoice = AggregateEntitySpec::InvoiceWithOtherLines.new(invoice_id)
+
+      expect do
+        AggregateEntitySpec::LineNotApplyingItsCreation.new(invoice, 'line-1')
+      end.to raise_error(/must apply its created_by event/)
+    end
+
+    it 'fails when initialize applies another event before the created_by event' do
+      invoice = AggregateEntitySpec::InvoiceWithOtherLines.new(invoice_id)
+
+      expect do
+        AggregateEntitySpec::LineApplyingAnotherEventFirst.new(invoice, 'line-1')
+      end.to raise_error(/must apply its created_by event .* before AggregateEntitySpec::LineAmountChanged/)
+      expect(invoice.uncommitted_events).to be_empty
+    end
+
+    it 'fails for a subclass of the entity class, which loading would not restore' do
+      expect do
+        AggregateEntitySpec::SpecialLine.new(invoice, 'line-1', 10)
+      end.to raise_error(/Invoice does not contain AggregateEntitySpec::SpecialLine/)
+    end
+  end
+
+  context 'applying an event from an entity' do
+    let!(:line) { invoice.add_line('line-1', 10) }
+
+    it 'adds the id of the entity to the event' do
+      line.change_amount(20)
+
+      expect(invoice.uncommitted_events.last.attributes).to include(sequence_number: 3, line_id: 'line-1', amount: 20)
+      expect(line.amount).to eq(20)
+      expect(invoice.total).to eq(20)
+    end
+
+    it 'fails for an event the entity does not handle' do
+      expect { line.apply_unhandled_event }.to raise_error(/Line does not handle AggregateEntitySpec::LineNoted/)
+      expect(invoice.uncommitted_events.size).to eq(2)
+    end
+
+    it 'fails for an event without the id attribute' do
+      expect { line.apply_event_without_line_id }.to raise_error(/InvoiceCreated has no attribute line_id/)
+    end
+
+    it 'supports apply_if_changed' do
+      line.describe('Consultancy')
+      line.describe('Consultancy')
+
+      expect(invoice.uncommitted_events.grep(AggregateEntitySpec::LineDescriptionSet).size).to eq(1)
+    end
+
+    it 'removes the entity with the removed_by event' do
+      line.remove
+
+      expect(invoice.entity('line-1')).to be_nil
+      expect(invoice.lines).to be_empty
+      expect(invoice.total).to eq(0)
+      expect { line.change_amount(5) }.to raise_error(/is removed/)
+    end
+  end
+
+  context 'children' do
+    let!(:line1) { invoice.add_line('line-1', 10) }
+    let!(:line2) { invoice.add_line('line-2', 20) }
+    let!(:discount) { invoice.add_discount('discount-1', line1, 15) }
+
+    it 'adds an entity to the children of its parent' do
+      expect(discount.parent).to be(line1)
+      expect(discount.line).to be(line1)
+      expect(discount.line_id).to eq('line-1')
+      expect(line1.discounts.to_a).to eq([discount])
+      expect(line2.discounts).to be_empty
+      expect(invoice.lines.ids).to eq(%w[line-1 line-2])
+    end
+
+    it 'moves an entity to another parent' do
+      discount.move_to(line2)
+
+      expect(invoice.uncommitted_events.last.attributes).to include(discount_id: 'discount-1', line_id: 'line-2')
+      expect(discount.line).to be(line2)
+      expect(line1.discounts).to be_empty
+      expect(line2.discounts.to_a).to eq([discount])
+    end
+
+    it 'moves an entity to the aggregate root that declares it as children' do
+      discount.move_to(nil)
+
+      expect(discount.parent).to be(invoice)
+      expect(discount.line).to be_nil
+      expect(line1.discounts).to be_empty
+      expect(invoice.unassigned_discounts.to_a).to eq([discount])
+    end
+
+    it 'fails to move an entity to an aggregate root that does not declare it as children' do
+      strict = AggregateEntitySpec::StrictInvoice.new(Sequent.new_uuid)
+      line = AggregateEntitySpec::Line.new(strict, 'line-1', 10)
+      discount = AggregateEntitySpec::Discount.new(strict, 'discount-1', line, 15)
+
+      expect { discount.move_to(nil) }.to raise_error(/cannot be a child of AggregateEntitySpec::StrictInvoice/)
+    end
+
+    it 'fails to move an entity to a parent of a class that does not declare it as children' do
+      other = invoice.add_discount('discount-2', line1, 5)
+
+      expect { discount.move_to(other) }
+        .to raise_error(/Discount: discount-1 cannot be a child of .*Discount: discount-2/)
+    end
+
+    it 'fails to move an entity to a parent the aggregate does not have' do
+      line2.remove
+
+      expect { discount.move_to(line2) }.to raise_error(/has no entity line-2 as parent of/)
+    end
+
+    it 'fails to remove an entity that has children' do
+      expect { line1.remove }.to raise_error(/still has children/)
+
+      discount.remove
+      line1.remove
+      expect(invoice.lines.ids).to eq(%w[line-2])
+    end
+
+    it 'returns the single child declared with child' do
+      expect(line1.delivery_address).to be_nil
+
+      address = AggregateEntitySpec::DeliveryAddress.new(invoice, 'address-1', line1)
+
+      expect(line1.delivery_address).to be(address)
+      expect do
+        AggregateEntitySpec::DeliveryAddress.new(invoice, 'address-2', line1)
+      end.to raise_error(/already has its delivery_address/)
+    end
+
+    it 'fails to make an entity a descendant of itself' do
+      folder = AggregateEntitySpec::Folder.new(Sequent.new_uuid)
+      top = AggregateEntitySpec::Group.new(folder, 'top', nil)
+      middle = AggregateEntitySpec::Group.new(folder, 'middle', top)
+      AggregateEntitySpec::Group.new(folder, 'bottom', middle)
+
+      expect(folder.root_group).to be(top)
+      expect(top.groups.to_a).to eq([middle])
+      expect { top.move_to(folder.fetch_entity('bottom')) }.to raise_error(/cannot be a descendant of itself/)
+    end
+  end
+
+  context 'loading the aggregate' do
+    before do
+      invoice.add_line('line-1', 10).change_amount(20)
+      line = invoice.add_line('line-2', 5)
+      invoice.add_discount('discount-1', line, 15)
+      invoice.add_discount('discount-2', line, 5).move_to(invoice.fetch_entity('line-1'))
+      invoice.add_line('line-3', 1).remove
+    end
+
+    def expect_restored(restored)
+      expect(restored.total).to eq(25)
+      expect(restored.lines.ids).to eq(%w[line-1 line-2])
+      expect(restored.lines.map(&:amount)).to eq([20, 5])
+      expect(restored.lines.map(&:aggregate_root)).to all(be(restored))
+      expect(restored.entity('line-3')).to be_nil
+
+      line1 = restored.fetch_entity('line-1')
+      line2 = restored.fetch_entity('line-2')
+      expect(line2.discounts.ids).to eq(%w[discount-1])
+      expect(line1.discounts.ids).to eq(%w[discount-2])
+      expect(line2.discounts.fetch('discount-1').percentage).to eq(15)
+      expect(line2.discounts.fetch('discount-1').line).to be(line2)
+    end
+
+    it 'restores the entities from the events' do
+      expect_restored(reload(invoice))
+    end
+
+    it 'restores the entities when streaming the events' do
+      restored = AggregateEntitySpec::Invoice.stream_from_history(:stream)
+      invoice.uncommitted_events.each { |event| restored.stream_from_history([:stream, event]) }
+
+      expect_restored(restored)
+    end
+
+    it 'routes the events of entities applied after loading' do
+      restored = reload(invoice)
+      restored.fetch_entity('line-1').change_amount(30)
+      restored.add_line('line-4', 1)
+
+      expect(restored.total).to eq(36)
+      expect(restored.uncommitted_events.map(&:sequence_number))
+        .to eq([invoice.sequence_number, invoice.sequence_number + 1])
+    end
+
+    it 'fails for an event of an entity the aggregate does not have' do
+      event = AggregateEntitySpec::LineAmountChanged.new(
+        aggregate_id: invoice_id, sequence_number: invoice.sequence_number, line_id: 'line-3', amount: 1,
+      )
+
+      expect { reload(invoice).apply_event(event) }.to raise_error(/has no entity line-3/)
+    end
+
+    it 'fails for an event of an entity of another class' do
+      event = AggregateEntitySpec::LineAmountChanged.new(
+        aggregate_id: invoice_id, sequence_number: invoice.sequence_number, line_id: 'discount-1', amount: 1,
+      )
+
+      expect { reload(invoice).apply_event(event) }.to raise_error(/has no AggregateEntitySpec::Line discount-1/)
+    end
+
+    context 'from a snapshot' do
+      let(:snapshot) { invoice.take_snapshot }
+
+      it 'restores the entities' do
+        expect_restored(AggregateEntitySpec::Invoice.load_from_history(:stream, [snapshot]))
+      end
+
+      it 'routes the events after the snapshot' do
+        later = AggregateEntitySpec::DiscountMoved.new(
+          aggregate_id: invoice_id,
+          sequence_number: snapshot.sequence_number,
+          discount_id: 'discount-1',
+          line_id: 'line-1',
+        )
+        restored = AggregateEntitySpec::Invoice.load_from_history(:stream, [snapshot, later])
+
+        expect(restored.fetch_entity('line-1').discounts.ids).to eq(%w[discount-2 discount-1])
+        expect(restored.fetch_entity('line-2').discounts).to be_empty
+      end
+    end
+
+    context 'through the aggregate repository' do
+      let(:repository) { Sequent.aggregate_repository }
+      let(:command) { Sequent::Core::Command.new(aggregate_id: invoice_id) }
+
+      before do
+        repository.add_aggregate(invoice)
+        repository.commit(command)
+        repository.clear
+      end
+
+      it 'restores the entities from the event store' do
+        expect_restored(repository.load_aggregate(invoice_id, AggregateEntitySpec::Invoice))
+      end
+
+      it 'restores the entities from a stored snapshot' do
+        snapshot = repository.load_aggregate(invoice_id, AggregateEntitySpec::Invoice).take_snapshot
+        Sequent.configuration.event_store.store_snapshots([snapshot])
+        repository.clear
+
+        expect_restored(repository.load_aggregate(invoice_id, AggregateEntitySpec::Invoice))
+      end
+    end
+  end
+
+  context 'declaring children' do
+    it 'collects the entity classes from the declarations of the root and its entities' do
+      expect(AggregateEntitySpec::Invoice.entity_configuration.entity_classes).to eq(
+        [AggregateEntitySpec::Line, AggregateEntitySpec::Discount, AggregateEntitySpec::DeliveryAddress],
+      )
+    end
+
+    it 'resolves a name in the namespace of the declaring class before the namespaces around it' do
+      expect(AggregateEntitySpec::Nested::Root.entity_configuration.entity_classes)
+        .to eq([AggregateEntitySpec::Nested::Line, AggregateEntitySpec::Discount])
+    end
+
+    it 'checks the declarations on first use' do
+      root = Class.new(Sequent::AggregateRoot) { children :lines, 'UndefinedLine' }
+      event = AggregateEntitySpec::InvoiceCreated.new(aggregate_id: invoice_id, sequence_number: 1)
+
+      expect { root.load_from_history(:stream, [event]) }
+        .to raise_error(/declares lines as UndefinedLine, which is not defined/)
+    end
+
+    it 'fails for a class that is not an AggregateEntity' do
+      root = Class.new(Sequent::AggregateRoot) { children :lines, 'String' }
+
+      expect { root.check_entities! }.to raise_error(/declares lines as String, which is not a Sequent::Core::AggregateEntity/)
+    end
+
+    it 'fails for an entity class without an entity_id' do
+      entity_class = Class.new(Sequent::AggregateEntity)
+      root = Class.new(Sequent::AggregateRoot) { children :lines, entity_class }
+
+      expect { root.check_entities! }.to raise_error(/has no entity_id/)
+    end
+
+    it 'fails for children of a class without a parent' do
+      orphan = Class.new(Sequent::AggregateEntity) { entity_id :discount_id, created_by: AggregateEntitySpec::DiscountAdded }
+      line = Class.new(Sequent::AggregateEntity) do
+        entity_id :line_id, created_by: AggregateEntitySpec::LineAdded
+        children :discounts, orphan
+      end
+      root = Class.new(Sequent::AggregateRoot) { children :lines, line }
+
+      expect { root.check_entities! }.to raise_error(/is declared as children of .* but declares no parent/)
+    end
+
+    it 'fails for a created_by event that creates two entity classes' do
+      root = Class.new(Sequent::AggregateRoot) do
+        children :lines, AggregateEntitySpec::Line
+        children :others, AggregateEntitySpec::LineNotApplyingItsCreation
+      end
+
+      expect { root.check_entities! }.to raise_error(/LineAdded creates both/)
+    end
+
+    it 'fails for a class declared as children twice by the same parent' do
+      root = Class.new(Sequent::AggregateRoot) do
+        children :lines, AggregateEntitySpec::Line
+        child :first_line, AggregateEntitySpec::Line
+      end
+
+      expect { root.check_entities! }.to raise_error(/declares AggregateEntitySpec::Line as children more than once/)
+    end
+
+    it 'fails for children with a name that is already defined' do
+      expect do
+        Class.new(Sequent::AggregateRoot) { children :id, 'Line' }
+      end.to raise_error(ArgumentError, /already defines id/)
+    end
+
+    it 'fails for an entity_id event without the id attribute' do
+      expect do
+        Class.new(Sequent::AggregateEntity) do
+          entity_id :line_id, created_by: AggregateEntitySpec::EventWithoutLineId
+        end
+      end.to raise_error(ArgumentError, /EventWithoutLineId is not an event with the attribute line_id/)
+    end
+
+    it 'fails for a second parent' do
+      expect do
+        Class.new(Sequent::AggregateEntity) do
+          parent :line, id: :line_id
+          parent :group, id: :group_id
+        end
+      end.to raise_error(ArgumentError, /already declares a parent/)
+    end
+  end
+end
