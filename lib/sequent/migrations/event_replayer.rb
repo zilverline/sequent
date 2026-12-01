@@ -175,6 +175,35 @@ module Sequent
       def disconnect! = Sequent::Support::Database.disconnect!
       def establish_connection(...) = Sequent::Support::Database.establish_connection(...)
 
+      SAMPLED_EVENTS_PER_GROUP = 100
+
+      # If the event store is larger than 10 MB, only scan a sample of it, to avoid spending too much time
+      # counting events. An alternative is the system time limit tablesample extension:
+      # https://www.postgresql.org/docs/current/tsm-system-time.html
+      #
+      # Event store size            Estimated sampled data size
+      # 10 MB                       10 MB
+      # 100 MB                      12.5 MB
+      # 1 GB                        15.6 MB
+      # 10 GB                       19.5 MB
+      # 100 GB                      24.4 MB
+      # 1 TB                        30.5 MB
+      #
+      # The sample is taken of all events and filtered on the replayed event types afterwards, so it is
+      # also made large enough to hold about SAMPLED_EVENTS_PER_GROUP of those events per group: without
+      # that, event types that are a small share of the event store leave a handful of sampled events or
+      # none, and so only a few groups.
+      #
+      # @return [Numeric, nil] the percentage of the event store to sample, nil to scan all of it
+      def sample_percentage(events_table_size:, estimated_event_count:, target_group_count:)
+        return unless events_table_size > 10_000_000 && estimated_event_count > 100_000
+
+        by_size = 100 / (8**Math.log10(events_table_size / 10_000_000))
+        by_estimate = 100.0 * SAMPLED_EVENTS_PER_GROUP * target_group_count / estimated_event_count
+        percentage = [by_size, by_estimate].max
+        percentage if percentage < 100
+      end
+
       private
 
       def calculate_groups(
@@ -204,21 +233,8 @@ module Sequent
           [Internal::PartitionedEvent.table_name],
         )
 
-        if events_table_size > 10_000_000 && estimated_event_count > 100_000
-          # If the table is larger than 10 MB, only scan a subset to avoid spending too much time
-          # counting events. An alternative is to use the system time limit tablesample extension:
-          # https://www.postgresql.org/docs/current/tsm-system-time.html
-          #
-          # Event store size            Estimated sampled data size
-          # 10 MB                       10 MB
-          # 100 MB                      12.5 MB
-          # 1 GB                        15.6 MB
-          # 10 GB                       19.5 MB
-          # 100 GB                      24.4 MB
-          # 1 TB                        30.5 MB
-          percentage = 100 / (8**Math.log10(events_table_size / 10_000_000))
-          partitions_query = partitions_query.joins("TABLESAMPLE SYSTEM (#{percentage})")
-        end
+        percentage = sample_percentage(events_table_size:, estimated_event_count:, target_group_count:)
+        partitions_query = partitions_query.joins("TABLESAMPLE SYSTEM (#{percentage})") if percentage
 
         # Use the PostgreSQL `ntile` function to partition the events in similar sized groups:
         # https://www.postgresql.org/docs/current/functions-window.html

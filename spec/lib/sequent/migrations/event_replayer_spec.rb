@@ -35,6 +35,36 @@ describe Sequent::Migrations::EventReplayer do
     end
   end
 
+  describe '#sample_percentage' do
+    def percentage(events_table_size:, estimated_event_count:, target_group_count: 8)
+      replayer.sample_percentage(events_table_size:, estimated_event_count:, target_group_count:)
+    end
+
+    it 'scans the whole event store when it is small or few events are replayed' do
+      expect(percentage(events_table_size: 10_000_000, estimated_event_count: 1_000_000)).to be_nil
+      expect(percentage(events_table_size: 1_000_000_000_000, estimated_event_count: 100_000)).to be_nil
+    end
+
+    it 'samples a share that shrinks with the size of the event store' do
+      expect(percentage(events_table_size: 100_000_000, estimated_event_count: 50_000_000)).to eq 12.5
+      expect(percentage(events_table_size: 1_000_000_000, estimated_event_count: 50_000_000))
+        .to be_within(0.001).of(1.5625)
+    end
+
+    it 'samples enough to hold about a hundred of the replayed events per group' do
+      # 100 events per group * 500 groups / 10 million events = 0.5% of the event store
+      expect(
+        percentage(events_table_size: 1_000_000_000_000, estimated_event_count: 10_000_000, target_group_count: 500),
+      ).to eq 0.5
+    end
+
+    it 'scans the whole event store when the sample would have to hold all of it' do
+      expect(
+        percentage(events_table_size: 1_000_000_000_000, estimated_event_count: 200_000, target_group_count: 2_000),
+      ).to be_nil
+    end
+  end
+
   describe '#event_stream' do
     it 'streams the events from the begin up to the end of the group, in order' do
       bounds = [nil, *keys]
