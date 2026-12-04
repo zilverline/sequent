@@ -13,7 +13,7 @@ class SequentUniqueKeysAggregateType < ActiveRecord::Migration[7.2]
            WHERE a.aggregate_id = k.aggregate_id;
           ALTER TABLE aggregate_unique_keys
             ALTER COLUMN aggregate_type_id SET NOT NULL,
-            ADD FOREIGN KEY (aggregate_type_id) REFERENCES aggregate_types (id);
+            ADD FOREIGN KEY (aggregate_type_id) REFERENCES aggregate_types (id) ON UPDATE CASCADE;
         SQL
       end
 

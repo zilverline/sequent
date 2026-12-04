@@ -1596,7 +1596,7 @@ ALTER TABLE ONLY sequent_schema.aggregate_unique_keys
 --
 
 ALTER TABLE ONLY sequent_schema.aggregate_unique_keys
-    ADD CONSTRAINT aggregate_unique_keys_aggregate_type_id_fkey FOREIGN KEY (aggregate_type_id) REFERENCES sequent_schema.aggregate_types(id);
+    ADD CONSTRAINT aggregate_unique_keys_aggregate_type_id_fkey FOREIGN KEY (aggregate_type_id) REFERENCES sequent_schema.aggregate_types(id) ON UPDATE CASCADE;
 
 
 --
