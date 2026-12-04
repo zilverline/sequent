@@ -398,6 +398,63 @@ module Sequent
       end
 
       include_examples 'aggregates with unique keys'
+
+      context 'aggregate type of stored unique keys' do
+        let(:aggregate_id_1) { Sequent.new_uuid }
+        let(:aggregate_id_2) { Sequent.new_uuid }
+
+        before do
+          Sequent.configuration.command_handlers = [UniqueKeysCommandHandler.new]
+          Sequent.configuration.aggregate_repository.clear
+        end
+
+        def type_id(aggregate_type)
+          ActiveRecord::Base.connection.select_value(
+            'SELECT id FROM aggregate_types WHERE type = $1',
+            'type_id',
+            [aggregate_type],
+          )
+        end
+
+        def stored_type_ids
+          ActiveRecord::Base.connection.select_rows(
+            'SELECT aggregate_id, scope, aggregate_type_id FROM aggregate_unique_keys',
+          ).to_h { |id, scope, type_id| [[id, scope], type_id] }
+        end
+
+        it 'is stored with each unique key' do
+          when_command UniqueKeysCommand.new(aggregate_id: aggregate_id_1, keys: %w[a b])
+
+          expect(stored_type_ids).to eq(
+            {
+              [aggregate_id_1, 'a'] => type_id(UniqueKeysAggregate.name),
+              [aggregate_id_1, 'b'] => type_id(UniqueKeysAggregate.name),
+            },
+          )
+        end
+
+        it 'is kept when a key changes and a key is added' do
+          when_command UniqueKeysCommand.new(aggregate_id: aggregate_id_1, keys: %w[a b])
+          when_command UniqueKeysCommand.new(aggregate_id: aggregate_id_1, keys: %w[a c d])
+
+          expect(stored_type_ids).to eq(
+            %w[a c d].to_h { |scope| [[aggregate_id_1, scope], type_id(UniqueKeysAggregate.name)] },
+          )
+        end
+
+        it 'is the type of each aggregate when there are several aggregate types' do
+          given_events UniqueKeysEvent.new(aggregate_id: aggregate_id_1, sequence_number: 1, keys: %w[a]),
+                       DatedKeyEvent.new(aggregate_id: aggregate_id_2, sequence_number: 1, date: Date.new(2024, 1, 1))
+
+          expect(type_id(UniqueKeysAggregate.name)).not_to eq(type_id(DatedKeyAggregate.name))
+          expect(stored_type_ids).to eq(
+            {
+              [aggregate_id_1, 'a'] => type_id(UniqueKeysAggregate.name),
+              [aggregate_id_2, 'dated_key'] => type_id(DatedKeyAggregate.name),
+            },
+          )
+        end
+      end
     end
   end
 end
