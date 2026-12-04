@@ -1,5 +1,14 @@
 # Changelog 9.x
 
+- A replay of event types that are a small share of the event store is split
+  into as many groups as their number calls for. The groups are placed with a
+  sample of the whole event store that is filtered on the replayed event types
+  afterwards, and the sample only grew with the size of the event store, so it
+  could hold a handful of the replayed events or none and leave a replay of
+  millions of events in one or two groups. The sample is now also large enough
+  to hold about 100 of the replayed events per group, by the planner's estimate
+  of their number.
+
 - Activating a replay no longer aborts running commands with a deadlock. It
   locked the projector states and then waited for an exclusive lock on the
   view schema tables, while a command that had read one of those tables
