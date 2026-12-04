@@ -1,5 +1,18 @@
 # Changelog 9.x
 
+- `aggregate_unique_keys` stores the `aggregate_type_id` of its aggregate, so
+  a query over unique keys per aggregate type no longer needs a lookup in the
+  `aggregates` table, which is large in a big event store, for every row.
+  Requires running the Sequent migrations.
+
+  The migration fills the new column with one lookup in `aggregates` per row
+  of `aggregate_unique_keys`, in a single transaction that holds an exclusive
+  lock on `aggregate_unique_keys` until it commits. Until then, storing any
+  events waits, since storing events updates the unique keys of every
+  aggregate involved. On a big event store, run it during downtime, or split
+  it: add the column nullable together with the new `update_unique_keys`,
+  fill it in batches, then make it `NOT NULL` and add the foreign key.
+
 - A replay of event types that are a small share of the event store is split
   into as many groups as their number calls for. The groups are placed with a
   sample of the whole event store that is filtered on the replayed event types
