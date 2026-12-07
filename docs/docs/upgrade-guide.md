@@ -4,7 +4,7 @@ title: Upgrade Guide
 
 ## Upgrade to Sequent 9.x from 8.x
 
-Sequent 9 requires PostgreSQL 16.13 or later and ActiveRecord 7.2.1 or later. The
+Sequent 9 requires PostgreSQL 16.13 or later, Ruby 3.4 or later and ActiveRecord 8.1.3 or later. The
 [changelog](https://github.com/zilverline/sequent/blob/master/CHANGELOG.md) lists every change,
 starting with the ones that need work when upgrading. This section describes the steps that take
 more than a line.
