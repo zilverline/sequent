@@ -81,20 +81,18 @@ module Sequent
         @sequence_number = 1
       end
 
-      def load_from_history(stream, events)
+      def load_from_history(_stream, events)
         fail 'Empty history' if events.empty?
 
         @id = events.first.aggregate_id
         @uncommitted_events = []
         @sequence_number = 1
-        @event_stream = stream
         events.each { |event| apply_event(event) }
       end
 
-      def initialize_for_streaming(stream)
+      def initialize_for_streaming(_stream)
         @uncommitted_events = []
         @sequence_number = 1
-        @event_stream = stream
       end
 
       def stream_from_history(stream_events)
