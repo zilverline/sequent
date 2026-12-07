@@ -209,9 +209,9 @@ module Sequent
           else
             event_publisher.publish_events(events)
           end
-          records.each do |record|
+          events.each do |event|
             progress += 1
-            ids_replayed << record['aggregate_id']
+            ids_replayed << event.aggregate_id
             if progress % block_size == 0
               on_progress[progress, false, ids_replayed]
               ids_replayed.clear
