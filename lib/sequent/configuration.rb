@@ -254,6 +254,7 @@ module Sequent
     def for_each_autoregisterable_descenant_of(clazz, &block)
       clazz
         .descendants
+        .select(&:name) # an anonymous class has no name to register its projector state or types with
         .reject(&:abstract_class)
         .reject(&:skip_autoregister)
         .each(&block)

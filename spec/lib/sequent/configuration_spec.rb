@@ -62,7 +62,7 @@ describe Sequent::Configuration do
   end
 
   context 'autoregistering' do
-    let!(:command_handler_class) { Class.new(Sequent::CommandHandler) }
+    let!(:command_handler_class) { stub_const('AutoregisteredCommandHandler', Class.new(Sequent::CommandHandler)) }
 
     it 'registers all command handlers' do
       Sequent.configure do |config|
@@ -74,9 +74,10 @@ describe Sequent::Configuration do
 
     context 'it ignores abstract classes' do
       let!(:base_command_handler_class) do
-        Class.new(Sequent::CommandHandler) do
-          self.abstract_class = true
-        end
+        stub_const(
+          'AbstractAutoregisteredCommandHandler',
+          Class.new(Sequent::CommandHandler) { self.abstract_class = true },
+        )
       end
 
       it 'does not include the base_command_handler_class' do
@@ -88,8 +89,18 @@ describe Sequent::Configuration do
       end
     end
 
+    it 'skips anonymous classes, which have no name to register them with' do
+      anonymous_projector_class = Class.new(Sequent::Projector) { manages_no_tables }
+
+      Sequent.configure do |config|
+        config.event_handlers = []
+        config.enable_autoregistration = true
+      end
+
+      expect(Sequent.configuration.event_handlers.map(&:class)).to_not include(anonymous_projector_class)
+    end
+
     context 'it fails when trying to register a command_handler twice' do
-      let!(:command_handler_class) { Class.new(Sequent::CommandHandler) }
       it 'fails' do
         expect do
           Sequent.configure do |config|
@@ -102,7 +113,7 @@ describe Sequent::Configuration do
 
     context 'it fails when trying to register an event_handler twice' do
       let!(:event_handler_class) do
-        Class.new(Sequent::Projector) { manages_no_tables }
+        stub_const('TwiceRegisteredProjector', Class.new(Sequent::Projector) { manages_no_tables })
       end
       it 'fails' do
         expect do
