@@ -146,10 +146,10 @@ module Sequent
         load_events_for_aggregates([aggregate_id])[0]
       end
 
-      def load_events_for_aggregates(aggregate_ids)
+      def load_events_for_aggregates(aggregate_ids, use_snapshots: true)
         return [] if aggregate_ids.none?
 
-        query_events(aggregate_ids)
+        query_events(aggregate_ids, use_snapshots)
           .group_by { |row| row['aggregate_id'] }
           .values
           .map do |rows|

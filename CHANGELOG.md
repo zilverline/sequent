@@ -39,8 +39,10 @@ same API behaves differently), `Deprecated:`, `Feature:` and `Bug:`.
   migrations](https://www.sequent.io/docs/upgrade-guide.html#event-store-migrations).
 
 - Requirement: delete all snapshots when deploying 9.0
-  (`rake sequent:snapshots:delete_all`). Snapshots taken by Sequent 8
-  contain the aggregate's `EventStream`, which 9.0 cannot load. See
+  (`rake sequent:snapshots:delete_all`), or set a
+  `snapshot_load_error_handler` that does not raise. Snapshots taken by
+  Sequent 8 contain the aggregate's `EventStream`, which 9.0 cannot
+  load. See
   [Snapshots](https://www.sequent.io/docs/upgrade-guide.html#snapshots).
 
 - Breaking: `Persistor#commit` and `Projector#commit` are renamed to `flush`.
@@ -289,6 +291,13 @@ same API behaves differently), `Deprecated:`, `Feature:` and `Bug:`.
   instrumentation. Prefer these over overriding `dispatch_message`. See
   [Hooks around message
   handlers](https://www.sequent.io/docs/concepts/advanced.html#hooks-around-message-handlers).
+
+- Feature: when a snapshot cannot be loaded, the `AggregateRepository`
+  calls the `snapshot_load_error_handler` with a
+  `Sequent::Core::SnapshotLoadError`. It raises by default; when it
+  returns, the aggregate is loaded from all its events. See [Snapshots
+  that cannot be
+  loaded](https://www.sequent.io/docs/concepts/snapshotting.html#snapshots-that-cannot-be-loaded).
 
 - Feature: the `AggregateRepository` calls `invariants!` on an aggregate
   after loading it and before committing its events. An aggregate

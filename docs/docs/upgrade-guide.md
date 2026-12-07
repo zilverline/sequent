@@ -63,6 +63,13 @@ $ bundle exec rake sequent:snapshots:delete_all
 Aggregates load from their events until the snapshotter takes new snapshots. Snapshots taken by 9.0
 no longer contain the `EventStream`.
 
+Instead of deleting the snapshots, you can set a `snapshot_load_error_handler` that does not raise,
+for instance one that reports the error (see [Snapshots that cannot be
+loaded](/docs/concepts/snapshotting.html#snapshots-that-cannot-be-loaded)). An aggregate whose
+snapshot cannot be loaded is then loaded from all its events. This also covers snapshots that the
+old code takes during a rolling deploy. The old snapshots stay until newer snapshots replace them,
+so each load of such an aggregate first reads its old snapshot.
+
 ### Database connection
 
 Sequent no longer connects to the database itself. Rails does this for you, and with Sinatra the

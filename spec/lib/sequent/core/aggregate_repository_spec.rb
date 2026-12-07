@@ -592,6 +592,43 @@ describe Sequent::Core::AggregateRepository do
       end
     end
 
+    context 'with a snapshot that cannot be loaded' do
+      let(:dummy_aggregate) { DummyAggregate3.new(Sequent.new_uuid) }
+
+      before do
+        dummy_aggregate.ping
+        repository.add_aggregate(dummy_aggregate)
+        repository.commit(DummyCommand.new)
+        snapshot = dummy_aggregate.take_snapshot
+        snapshot.data = Base64.encode64('not a marshaled aggregate')
+        Sequent.configuration.event_store.store_snapshots([snapshot])
+        dummy_aggregate.ping
+        repository.commit(DummyCommand.new)
+        repository.clear
+      end
+
+      it 'raises a SnapshotLoadError by default' do
+        expect { repository.load_aggregate(dummy_aggregate.id) }.to raise_error(
+          an_instance_of(Sequent::Core::SnapshotLoadError).and(
+            having_attributes(
+              aggregate_type: 'DummyAggregate3',
+              aggregate_id: dummy_aggregate.id,
+              snapshot_sequence_number: 3,
+              cause: an_instance_of(TypeError),
+            ),
+          ),
+        )
+      end
+
+      it 'loads the aggregate from all its events when the handler does not raise' do
+        errors = []
+        Sequent.configuration.snapshot_load_error_handler = ->(error) { errors << error }
+
+        expect(repository.load_aggregate(dummy_aggregate.id).pinged).to eq(2)
+        expect(errors).to match([an_instance_of(Sequent::Core::SnapshotLoadError)])
+      end
+    end
+
     context '#load_aggregate_for_snapshotting' do
       it 'loads the aggregate' do
         dummy_aggregate = DummyAggregate3.new(Sequent.new_uuid)

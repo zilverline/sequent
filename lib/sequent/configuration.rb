@@ -47,6 +47,8 @@ module Sequent
 
     DEFAULT_EVENT_SERIALIZATION_ERROR_HANDLER = ->(error) { fail error }
 
+    DEFAULT_SNAPSHOT_LOAD_ERROR_HANDLER = ->(error) { fail error }
+
     DEFAULT_AGGREGATE_SNAPSHOT_VERSIONS = proc do |clazz|
       Sequent::Core::AggregateRoots.snapshot_version_by_type(clazz)
     end
@@ -84,6 +86,7 @@ module Sequent
                   :enable_autoregistration,
                   :aggregate_snapshot_versions,
                   :aggregate_invariant_violation_handler,
+                  :snapshot_load_error_handler,
                   :projectors_replayer_after_prepare_hook,
                   :projectors_replayer_after_activate_hook,
                   :projectors_replayer_total_lock_timeout
@@ -147,6 +150,7 @@ module Sequent
       self.enable_autoregistration = false
       self.aggregate_snapshot_versions = DEFAULT_AGGREGATE_SNAPSHOT_VERSIONS
       self.aggregate_invariant_violation_handler = DEFAULT_AGGREGATE_INVARIANT_VIOLATION_HANDLER
+      self.snapshot_load_error_handler = DEFAULT_SNAPSHOT_LOAD_ERROR_HANDLER
 
       self.projectors_replayer_total_lock_timeout = 10.seconds
     end
