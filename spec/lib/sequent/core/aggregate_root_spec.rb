@@ -99,6 +99,16 @@ describe Sequent::Core::AggregateRoot do
       expect(snapshot.data).to be_present
     end
 
+    it 'leaves the event stream out of the snapshot, so a snapshot does not depend on its members' do
+      stream = Sequent::Core::EventStream.new(aggregate_type: 'TestAggregateRoot', aggregate_id:)
+      loaded = TestAggregateRoot.load_from_history(stream, subject.uncommitted_events)
+
+      # rubocop:disable-next Security/MarshalLoad
+      snapshot = Marshal.load(Base64.decode64(loaded.take_snapshot.data))
+
+      expect(snapshot.instance_variables).not_to include(:@event_stream)
+    end
+
     it 'restores state from the snapshot' do
       snapshot_event = subject.take_snapshot
       restored = TestAggregateRoot.load_from_history :stream, [snapshot_event]

@@ -38,6 +38,11 @@ same API behaves differently), `Deprecated:`, `Feature:` and `Bug:`.
   see [Event store
   migrations](https://www.sequent.io/docs/upgrade-guide.html#event-store-migrations).
 
+- Requirement: delete all snapshots when deploying 9.0
+  (`rake sequent:snapshots:delete_all`). Snapshots taken by Sequent 8
+  contain the aggregate's `EventStream`, which 9.0 cannot load. See
+  [Snapshots](https://www.sequent.io/docs/upgrade-guide.html#snapshots).
+
 - Breaking: `Persistor#commit` and `Projector#commit` are renamed to `flush`.
   `commit` is a deprecated alias. Custom persistors must implement
   `flush`.

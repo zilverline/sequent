@@ -48,6 +48,21 @@ are quick, but a few need attention:
   ALTER TABLE sequent_schema.events VALIDATE CONSTRAINT events_sequence_number_check;
   ```
 
+### Snapshots
+
+A snapshot is the aggregate serialized with `Marshal`. Snapshots taken by Sequent 8 contain the
+`Sequent::Core::EventStream` of the aggregate, whose members changed in 9, and `Marshal` cannot load
+a `Data` object whose members changed: loading such a snapshot fails with `TypeError: struct
+Sequent::Core::EventStream not compatible (struct size differs)`. Delete all snapshots when deploying
+9.0, before the new code loads aggregates:
+
+```sh
+$ bundle exec rake sequent:snapshots:delete_all
+```
+
+Aggregates load from their events until the snapshotter takes new snapshots. Snapshots taken by 9.0
+no longer contain the `EventStream`.
+
 ### Database connection
 
 Sequent no longer connects to the database itself. Rails does this for you, and with Sinatra the
