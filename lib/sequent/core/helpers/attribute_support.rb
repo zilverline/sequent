@@ -73,26 +73,7 @@ module Sequent
             if include?(ActiveModel::Validations) && associations.present?
               validates_with Sequent::Core::Helpers::AssociationValidator, associations: associations
             end
-            # Generate method that sets all defined attributes based on the attrs hash.
-            class_eval <<EOS
-              def update_all_attributes(attrs)
-                super if defined?(super)
-                ensure_known_attributes(attrs)
-                #{@types.map do |attribute, _|
-                  "@#{attribute} = attrs[:#{attribute}]"
-                end.join("\n            ")}
-                self
-              end
-EOS
-
-            class_eval <<EOS
-               def update_all_attributes_from_json(attrs)
-                 super if defined?(super)
-                 #{@types.map do |attribute, type|
-                   "@#{attribute} = #{type}.deserialize_from_json(attrs['#{attribute}'])"
-                 end.join("\n           ")}
-               end
-EOS
+            define_attribute_setters
           end
 
           #
@@ -116,18 +97,39 @@ EOS
             end
           end
 
-          def numeric?(object)
-            true if Float(object)
-          rescue StandardError
-            false
-          end
-
           def upcast(&block)
             @upcasters ||= []
             @upcasters.push(block)
           end
 
           private
+
+          # Generated from the attribute names, since direct assignments are much faster than instance_variable_set;
+          # the types come from a constant, so their names need not be valid Ruby.
+          def define_attribute_setters
+            remove_const(:SEQUENT_ATTRIBUTE_TYPES) if const_defined?(:SEQUENT_ATTRIBUTE_TYPES, false)
+            const_set(:SEQUENT_ATTRIBUTE_TYPES, @types.values.freeze)
+            private_constant :SEQUENT_ATTRIBUTE_TYPES
+
+            attributes = @types.keys.map(&:to_sym)
+
+            class_eval <<~RUBY, __FILE__, __LINE__ + 1
+              def update_all_attributes(attrs)
+                super if defined?(super)
+                check_attribute_keys(attrs)
+                #{attributes.map { |attribute| "@#{attribute} = attrs[#{attribute.inspect}]" }.join("\n")}
+                self
+              end
+
+              def update_all_attributes_from_json(attrs)
+                super if defined?(super)
+                #{attributes.each_with_index.map do |attribute, index|
+                  "@#{attribute} = SEQUENT_ATTRIBUTE_TYPES[#{index}]" \
+                    ".deserialize_from_json(attrs[#{attribute.to_s.inspect}])"
+                end.join("\n")}
+              end
+            RUBY
+          end
 
           def inherited_types
             merged_types = is_a?(Class) && superclass.respond_to?(:types) ? superclass.types.dup : {}
@@ -220,6 +222,29 @@ EOS
         end
 
         private
+
+        def check_attribute_keys(attrs)
+          types = self.class.types
+          attrs.each_key do |key|
+            next if types.key?(key)
+
+            check_unexpected_attribute_keys(attrs)
+            break
+          end
+        end
+
+        def check_unexpected_attribute_keys(attrs)
+          ensure_known_attributes(attrs)
+
+          # The setters read symbol keys, so a value under a string key is lost unless the hash, like a
+          # HashWithIndifferentAccess, returns it for the symbol as well.
+          string_keys = attrs.keys.select { |key| key.is_a?(String) && !attrs[key.to_sym].equal?(attrs[key]) }
+          return if string_keys.empty?
+
+          fail ArgumentError,
+               "#{self.class.name} must be given symbol keys, got string keys: #{string_keys.join(', ')}. " \
+               'Use deserialize_from_json to create it from parsed JSON.'
+        end
 
         def value_as_json(value, opts)
           case value

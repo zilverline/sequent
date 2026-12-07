@@ -539,6 +539,90 @@ describe Sequent::Core::Helpers::AttributeSupport do
     end
   end
 
+  describe 'types that are not named constants' do
+    let(:address_class) do
+      Class.new(Sequent::ValueObject) do
+        attrs street: String
+      end
+    end
+    let(:person_class) do
+      address = address_class
+      Class.new(Sequent::ValueObject) do
+        attrs home: address, others: array(address)
+      end
+    end
+
+    it 'sets attributes with new' do
+      person = person_class.new(home: address_class.new(street: 'a'), others: [address_class.new(street: 'b')])
+
+      expect(person.home.street).to eq 'a'
+      expect(person.others.map(&:street)).to eq ['b']
+    end
+
+    it 'round trips through deserialize_from_json' do
+      person = person_class.new(home: address_class.new(street: 'a'), others: [address_class.new(street: 'b')])
+
+      copy = person_class.deserialize_from_json(person.as_json)
+
+      expect(copy.home.street).to eq 'a'
+      expect(copy.others.map(&:street)).to eq ['b']
+    end
+
+    it 'describes an array type readably' do
+      expect(Sequent::Core::Helpers::ArrayWithType.new(String).to_s).to eq 'array(String)'
+    end
+  end
+
+  describe 'keys of the attributes hash' do
+    class WithStreet < Sequent::Core::ValueObject
+      attrs street: String
+    end
+
+    it 'accepts symbol keys' do
+      expect(WithStreet.new(street: 'x').street).to eq 'x'
+    end
+
+    it 'accepts a HashWithIndifferentAccess' do
+      expect(WithStreet.new(HashWithIndifferentAccess.new('street' => 'x')).street).to eq 'x'
+    end
+
+    it 'fails on string keys of a Hash subclass' do
+      hash_class = Class.new(Hash)
+
+      expect { WithStreet.new(hash_class['street' => 'x']) }
+        .to raise_error(ArgumentError, /WithStreet must be given symbol keys, got string keys: street/)
+    end
+
+    it 'accepts a hash that returns the value of a string key for its symbol' do
+      indifferent_hash_class = Class.new(Hash) do
+        def [](key) = super(key.to_s)
+      end
+
+      expect(WithStreet.new(indifferent_hash_class['street' => 'x']).street).to eq 'x'
+    end
+
+    it 'fails on string keys instead of ignoring the values' do
+      expect { WithStreet.new('street' => 'x') }.to raise_error(
+        ArgumentError,
+        'WithStreet must be given symbol keys, got string keys: street. ' \
+        'Use deserialize_from_json to create it from parsed JSON.',
+      )
+    end
+
+    it 'fails on string keys for events' do
+      expect do
+        SomeEvent.new('aggregate_id' => Sequent.new_uuid, 'sequence_number' => 1)
+      end.to raise_error(ArgumentError, /SomeEvent must be given symbol keys, got string keys: aggregate_id/)
+    end
+
+    it 'still reports unknown attributes' do
+      Sequent.configure { |c| c.strict_check_attributes_on_apply_events = true }
+      expect { WithStreet.new(unknown: 'x') }.to raise_error(
+        Sequent::Core::Helpers::AttributeSupport::UnknownAttributeError,
+      )
+    end
+  end
+
   describe '#update' do
     class TestValue < Sequent::Core::ValueObject
       attrs value: Integer

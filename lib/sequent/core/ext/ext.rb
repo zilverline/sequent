@@ -49,40 +49,39 @@ class Date
   def self.from_params(value)
     return value if value.is_a?(Date)
 
-    value.blank? ? nil : Date.iso8601(value.dup)
+    value.blank? ? nil : Date.iso8601(value)
   rescue ArgumentError
     value
   end
 
   def self.deserialize_from_json(value)
-    value.blank? ? nil : Date.iso8601(value.dup)
+    value.blank? ? nil : Date.iso8601(value)
   end
 end
 
 class DateTime
   def self.from_params(value)
-    value.blank? ? nil : DateTime.iso8601(value.dup)
+    value.blank? ? nil : DateTime.iso8601(value)
   rescue ArgumentError
     value
   end
 
   def self.deserialize_from_json(value)
-    value.blank? ? nil : DateTime.iso8601(value.dup)
+    value.blank? ? nil : DateTime.iso8601(value)
   end
 end
 
 class Time
   def self.from_params(value)
-    value.blank? ? nil : Time.iso8601(value.dup)
+    value.blank? ? nil : Time.iso8601(value)
   rescue ArgumentError
     value
   end
 
   def self.deserialize_from_json(value)
-    value.blank? ? nil : Time.iso8601(value.dup)
+    value.blank? ? nil : Time.iso8601(value)
   rescue ArgumentError => e
-    return Time.parse(value.dup) if e.message =~ /invalid xmlschema format/ # ruby >= 3
-    return Time.parse(value.dup) if e.message =~ /invalid date:/ # ruby 2.7
+    return Time.parse(value) if e.message =~ /invalid xmlschema format/
 
     raise
   end

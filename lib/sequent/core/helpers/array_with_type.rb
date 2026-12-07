@@ -17,7 +17,7 @@ module Sequent
         end
 
         def to_s
-          "Sequent::Core::Helpers::ArrayWithType.new(#{item_type})"
+          "array(#{item_type})"
         end
 
         def candidate?(value)

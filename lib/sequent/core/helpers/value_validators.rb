@@ -48,7 +48,7 @@ module Sequent
           return true if value.blank?
 
           begin
-            value.is_a?(DateTime) || !!DateTime.iso8601(value.dup)
+            value.is_a?(DateTime) || !!DateTime.iso8601(value)
           rescue StandardError
             false
           end
@@ -58,7 +58,7 @@ module Sequent
           return true if value.blank?
 
           begin
-            value.is_a?(Time) || !!Time.iso8601(value.dup)
+            value.is_a?(Time) || !!Time.iso8601(value)
           rescue StandardError
             false
           end
