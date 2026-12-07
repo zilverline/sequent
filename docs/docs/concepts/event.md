@@ -72,11 +72,34 @@ attributes in Events will break deserializing. If you want to change an attribut
 anyway, you **must** also update all Events in your EventStore.
 {: .notice--warning}
 
-**Storing Events**: Events are stored as JSON, so a replay sees the values as they are deserialized:
-times truncated to the `time_precision`, symbols as strings and attributes cast to their type. Projectors
-and Workflows therefore also get the Events as they are stored when the Events are published, while the
-AggregateRoot keeps the values it applied. Set `Sequent.configuration.verify_event_serialization` in your
-specs to fail when an Event changes when it is stored, other than by truncating its times.
-In production you can report the error without failing the command:
-`config.event_serialization_error_handler = ->(error) { ErrorReporter.report(error) }`.
-{: .notice--info}
+## Storing events
+
+Events are stored as JSON, so a replay sees the values as they are deserialized: times truncated to
+the `time_precision`, symbols as strings and attributes cast to their type. The event store
+therefore publishes the Events as they are loaded from it, so Projectors and Workflows see the same
+values when the Events are stored and when they are replayed. The AggregateRoot keeps the values it
+applied.
+
+Set `Sequent.configuration.verify_event_serialization` in your specs to fail when an Event changes
+when it is stored, other than by truncating its times, so the domain code can be fixed. In
+production you can report the error without failing the command:
+
+```ruby
+config.event_serialization_error_handler = ->(error) { ErrorReporter.report(error) }
+```
+
+Storing an Event fails with an `ArgumentError`, instead of converting a value, when:
+
+- its `created_at` is not a `Time` or `ActiveSupport::TimeWithZone`, such as a `String`, `Date` or
+  `DateTime`,
+- its `sequence_number` is not a positive `Integer`,
+- its `aggregate_id` is not a lowercase UUID, such as one in uppercase (the test event store accepts
+  any `aggregate_id`),
+- its `aggregate_id` differs from that of its event stream (also in the test event store and the
+  dry run).
+
+The `events` table also has a `CHECK` constraint that refuses a `sequence_number` below 1.
+
+PostgreSQL keeps times to the microsecond, so a `time_precision` above 6 is not supported. Setting
+`Sequent.configuration.time_precision` above 6 fails, and so does storing Events while it is above
+6, also when it is taken from `ActiveSupport::JSON::Encoding.time_precision`.

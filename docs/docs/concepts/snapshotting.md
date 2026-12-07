@@ -22,17 +22,53 @@ You can schedule this task to run in the background regularly as it
 will simply do nothing if there are no aggregates that need a new
 snapshot.
 
-**Important:** The snapshot format is versioned, with the default
-version being 1. If the implementation of an aggregate changes (e.g. a
-new field is added, or a hash changed into an array, etc) the snapshot
-format becomes incompatible and the version must be increased. This
-ensures the new implementation will not try to use the old snapshot
-format.
+The threshold and version are class attributes, so subclasses of an aggregate that calls
+`enable_snapshots` take snapshots too, with the same threshold and version, unless they call
+`enable_snapshots` themselves.
 
-Alternatively, you can delete all snapshots whenever a new
-version of your application is deployed. This will cause a temporary
-drop in performance when loading previously snapshotted aggregates,
-since all events will have to be reloaded and replayed when an
-aggregate is accessed.
+## Versioned snapshots
 
-To delete all snapshots, you can execute `bundle exec rake sequent:snapshotting:delete_all`.
+The snapshot format is versioned, with the default version being 1. If the implementation of an
+aggregate changes (e.g. a new field is added, or a hash changed into an array, etc) the snapshot
+format becomes incompatible. Either increase the version, or delete all snapshots when the new
+version of your application is deployed.
+
+Increasing the version supports rolling upgrades, where the old and the new version of your
+application run at the same time:
+
+```ruby
+class UserNames < Sequent::AggregateRoot
+  enable_snapshots default_threshold: 100, version: 2
+end
+```
+
+The old code keeps loading and taking snapshots with version 1, while the new code only loads and
+takes snapshots with version 2. An aggregate can need a snapshot for each version, and
+`aggregates_that_need_snapshots` has a row for each.
+
+The `aggregate_snapshot_versions` setting decides which version the event store uses for an
+aggregate. It is a proc that takes an aggregate class and returns a Hash from that class and each
+of its descendants that take snapshots to its snapshot version. By default this is
+`Sequent::Core::AggregateRoots.snapshot_version_by_type`, which returns the version given to
+`enable_snapshots`. An aggregate type without a version in the Hash uses version 1.
+
+`bundle exec rake sequent:register:snapshot_versions` (`EventStore#register_snapshot_versions!`)
+marks every aggregate that needs a snapshot for another version as needing one for its current
+version, so the snapshotter starts taking snapshots with the new version.
+`Sequent.activate_current_configuration!` does this as well. Load all aggregate classes before
+running the task.
+
+`bundle exec rake sequent:snapshots:delete_unknown_snapshot_versions`
+(`EventStore#delete_unknown_snapshot_versions`) deletes, for every aggregate, the rows in
+`aggregates_that_need_snapshots` whose version is not the current version of its aggregate type
+(version 1 for a type without one), and with them the snapshots of those versions. Versions newer
+than the current one are deleted too.
+
+## Deleting snapshots
+
+Instead of increasing the version you can delete all snapshots whenever a new version of your
+application is deployed. This will cause a temporary drop in performance when loading previously
+snapshotted aggregates, since all events will have to be reloaded and replayed when an aggregate
+is accessed.
+
+To delete all snapshots, you can execute `bundle exec rake sequent:snapshots:delete_all`.

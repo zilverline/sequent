@@ -309,3 +309,44 @@ end
 ```
 
 Registered options are scoped per class hierarchy, so in the above example, all workflows extending from `MyBaseWorkflow` support the `deduplicate_on` option in `on` definitions. Classes in other hierarchies (like a `Sequent::Projector`) will not have this option (but can register their own options of course).
+
+## Hooks around message handlers
+
+Message handlers (`Sequent::Projector`, `Sequent::Workflow`, `Sequent::CommandHandler` and the
+other classes that use `on`) support hooks that run before, after or around each invocation of a
+handler block, for example to add instrumentation. A hook is a method name or a block. It receives
+the messages the handler block handles: an array containing the single message.
+
+```ruby
+class ApplicationProjector < Sequent::Projector
+  self.abstract_class = true
+
+  before_handler { |messages| Sequent.logger.debug("handling #{messages.first.class}") }
+  after_handler :count_handled
+
+  # An around hook method continues by yielding.
+  around_handler :instrument
+
+  # An around hook block continues by calling the handler, or skips the handler block by not
+  # calling it.
+  around_handler { |messages, handler| handler.call unless skip?(messages) }
+
+  def instrument(messages)
+    Instrumenter.instrument("#{messages.first.class}.#{self.class}") { yield }
+  end
+
+  def count_handled(messages)
+    Metrics.increment("#{self.class}.handled", messages.size)
+  end
+end
+```
+
+The hooks only run when a handler block is invoked. The before hooks run in the order in which
+they are declared, then the around hooks (the first declared hook is the outermost), the handler
+block and the after hooks. Like ActiveModel callbacks, the after hooks do not run when an
+exception propagates from the handler block or the around hooks. An around hook that rescues the
+exception, or skips the handler block, completes the invocation, so the after hooks do run then.
+Hooks are inherited by subclasses. Prefer these hooks over overriding `dispatch_message`.
+
+The handler blocks are methods, so `return` in a handler block only leaves that block, and a
+block with more required parameters than the message raises an `ArgumentError`.

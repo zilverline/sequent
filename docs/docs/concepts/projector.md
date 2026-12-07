@@ -277,6 +277,31 @@ the Projector handles instead.
 
 Writing Records using SQL directly (like `ActiveRecord::Base.connection.execute`) is not detected.
 
+## Persistors
+
+A Projector writes its Records through a persistor. During normal operation this is the
+`ActiveRecordPersistor`. A [replay](migrations.html) uses a new instance of the
+`online_replay_persistor_class` for the initial replay, and of the `offline_replay_persistor_class`
+for catching up and going live. Both are the `ActiveRecordPersistor` by default. A persistor that
+batches its writes, like the `ReplayOptimizedPostgresPersistor`, writes them in `flush`.
+`Persistor#commit` and `Projector#commit` are deprecated aliases of `flush`, so a custom persistor
+implements `flush`.
+
+Both persistors store the same timestamps. A Record created with a `created_at` and without an
+`updated_at` gets the `created_at` as its `updated_at`, and a given `updated_at` is kept. When
+`record_timestamps` is enabled for the Record class, timestamps that still have no value are set
+to the current time, like ActiveRecord does.
+
+The `ReplayOptimizedPostgresPersistor` keeps the Records in memory and loads them into the database
+when it is flushed, using `COPY`. Values that already have the Ruby class of their column type
+(integers, decimals, dates, timestamps, booleans and strings) are encoded by the C encoders of the
+`pg` gem. All other values are serialized by ActiveRecord, so the stored values are the same as with
+the `ActiveRecordPersistor`. A column without a value whose default the database computes (like a
+serial column, including `id`, or a default of `now()`) is left out of the `COPY`, so the database
+computes its value, like ActiveRecord does. Records that leave out different columns are loaded
+using a `COPY` per set of columns, in a single transaction per table. A computed column that a
+Projector updated to `nil` is loaded as `NULL`, like ActiveRecord updates it.
+
 ## Known limitations
 
 1. You can not use `belongs_to` in your Record classes as these will fail if a parent relation does not exist. In a

@@ -15,87 +15,51 @@ same API behaves differently), `Deprecated:`, `Feature:` and `Bug:`.
   `rake sequent:install:migrations` and `rake sequent:db:migrate`. They
   add the projector states, replay state, partition key changes,
   versioned snapshots, registered types and aggregate locking, and new
-  versions of the SQL functions. One of them creates the `btree_gin`
-  extension in the event store schema (see
-  `find_aggregates_by_unique_key_containing`), so the database user
-  that runs the migrations must be allowed to create it.
+  versions of the SQL functions. The database user that runs them must
+  be allowed to create the `btree_gin` extension. See [Event store
+  migrations](https://www.sequent.io/docs/upgrade-guide.html#event-store-migrations).
 
 - Requirement: `aggregates_that_need_snapshots` stores the
   `aggregate_type_id` of its aggregate, so `register_snapshot_versions!`
   and `delete_unknown_snapshot_versions` no longer read the `aggregates`
-  table, which is large in a big event store. Requires running the
-  Sequent migrations.
-
-  The migration fills the new column with one lookup in `aggregates`
-  per row of `aggregates_that_need_snapshots`, in a single transaction
-  that holds an exclusive lock on `aggregates_that_need_snapshots`
-  until it commits. Until then, storing events that mark an aggregate
-  for snapshotting, storing snapshots and the snapshotter all wait. On
-  a big event store, run it during downtime, or split it: add the
-  column nullable together with the new `store_aggregates` and
-  `store_snapshots`, fill it in batches, then make it `NOT NULL`, add
-  the foreign key and install the remaining functions.
+  table. Requires running the Sequent migrations. The migration locks
+  `aggregates_that_need_snapshots` while it fills the column: on a big
+  event store run it during downtime or split it, see [Event store
+  migrations](https://www.sequent.io/docs/upgrade-guide.html#event-store-migrations).
 
 - Requirement: `aggregate_unique_keys` stores the `aggregate_type_id` of
   its aggregate, so a query over unique keys per aggregate type no
   longer needs a lookup in the `aggregates` table for every row.
-  Requires running the Sequent migrations.
-
-  The migration fills the new column with one lookup in `aggregates`
-  per row of `aggregate_unique_keys`, in a single transaction that
-  holds an exclusive lock on `aggregate_unique_keys` until it commits.
-  Until then, storing any events waits, since storing events updates
-  the unique keys of every aggregate involved. On a big event store,
-  run it during downtime, or split it: add the column nullable together
-  with the new `update_unique_keys`, fill it in batches, then make it
-  `NOT NULL` and add the foreign key.
+  Requires running the Sequent migrations. The migration locks
+  `aggregate_unique_keys`, and so blocks storing events, while it fills
+  the column: on a big event store run it during downtime or split it,
+  see [Event store
+  migrations](https://www.sequent.io/docs/upgrade-guide.html#event-store-migrations).
 
 - Breaking: `Persistor#commit` and `Projector#commit` are renamed to `flush`.
   `commit` is a deprecated alias. Custom persistors must implement
   `flush`.
 
-- Breaking: replaying passes the replayed events directly to the projectors
-  instead of using an event publisher. `EventStore#replay_events_from_cursor`
-  also takes a block that receives the events of each block, as an
-  alternative to an `event_publisher`.
-
-  Breaking for subclasses of the replayers: `with_sequent_config` is
-  removed, and `replay_events` takes the projectors instead of the
-  replay persistor. Create these using `replay_projectors`:
-
-  ```ruby
-  projectors = replay_projectors(replay_persistor, projector_classes)
-  replay_events(get_events, projectors, &on_progress)
-  ```
+- Breaking: replaying passes the replayed events directly to the
+  projectors instead of using an event publisher. Subclasses of the
+  replayers must create the projectors using `replay_projectors`, since
+  `with_sequent_config` is removed and `replay_events` takes the
+  projectors. See [Replayers and event
+  publishers](https://www.sequent.io/docs/upgrade-guide.html#replayers-and-event-publishers).
 
 - Breaking: database connection management has been removed from Sequent and
-  must be provided by the hosting application. This is done
-  automatically by Rails and can be done using the
-  `sinatra-activerecord` gem if you are using Sinatra.
-
-  Otherwise you can add code like:
-
-  ```ruby
-  ActiveRecord::Base.configurations = YAML.load_file(
-    'db/database.yml',
-    aliases: true,
-  )
-  ActiveRecord::Base.establish_connection(Sequent.env&.to_sym)
-  ```
-
-  The Sequent configuration options `database_config_directory`,
-  `database_schema_directory`, `primary_database_key`, and
-  `primary_database_role` have been removed.
+  must be provided by the hosting application, which Rails and the
+  `sinatra-activerecord` gem do. The configuration options
+  `database_config_directory`, `database_schema_directory`,
+  `primary_database_key` and `primary_database_role` are removed. See
+  [Database connection](https://www.sequent.io/docs/concepts/configuration.html#database-connection).
 
 - Breaking: the settings `enable_multiple_database_support` and
-  `can_use_multiple_databases?`, and the constants
-  `DEFAULT_DATABASE_CONFIG_DIRECTORY`, `DEFAULT_DATABASE_SCHEMA_DIRECTORY`
-  and `MIGRATIONS_CLASS_NAME` are removed, along with the database
-  settings listed under the removed database connection management.
-  The default `migrations_class` is `nil` instead of
-  `Sequent::Migrations::Projectors`. `Support::Database.establish_connection`
-  and `connect!` no longer read `database.yml`, and `ViewSchema.new` and
-  `DryRun::ViewSchema.new` no longer take `db_config:`.
+  `can_use_multiple_databases?`, and the database constants and
+  `MIGRATIONS_CLASS_NAME` are removed. The default `migrations_class` is
+  `nil` instead of `Sequent::Migrations::Projectors`. See [Database
+  connection](https://www.sequent.io/docs/upgrade-guide.html#database-connection)
+  in the upgrade guide.
 
 - Breaking: `Support::Database.with_search_path(*schemas)` quotes every
   argument as a schema name, so pass the schemas as separate arguments
@@ -118,37 +82,28 @@ same API behaves differently), `Deprecated:`, `Feature:` and `Bug:`.
   `snapshot_version:`, and `select_aggregates_for_snapshotting` returns
   `AggregateSnapshotNeeded` structs instead of aggregate ids.
 
-- Breaking: for custom event publishers, the private
-  `EventPublisher#process_event(event)` is
-  `process_event(event_handlers, event)`, and the former
-  `process_events`, which handled the queued events, is
-  `process_events_if_not_already_processing`. A new private
-  `process_events(event_handlers, events)` handles a batch of events
-  and is what `ActiveProjectorsEventPublisher` overrides. The events
-  queue is an `Array` instead of a `Queue`. A publisher that overrides
-  the old `process_events` must override
-  `process_events_if_not_already_processing` instead. A
-  `ProjectorMigrationError` is raised as is instead of wrapped in a
+- Breaking: custom event publishers must follow the new signatures of
+  the private methods of `EventPublisher`; one that overrides
+  `process_events` must override `process_events_if_not_already_processing`
+  instead. A `ProjectorMigrationError` is no longer wrapped in a
   `PublishEventError`. `ViewSchema#replay!` moved to
-  `Migrations::EventReplayer`, and its `projectors:` keyword is a required
-  `projector_classes:`.
+  `Migrations::EventReplayer`. See [Replayers and event
+  publishers](https://www.sequent.io/docs/upgrade-guide.html#replayers-and-event-publishers).
 
 - Breaking: the support for event, command and snapshot JSON in text
   columns is removed, since the event store keeps these in jsonb
   columns since Sequent 8. `serialize_json?` and
-  `EventRecord.serialize_to_json` are removed, `SerializesEvent` and
-  `SerializesCommand` store the JSON as a hash, and the event store
+  `EventRecord.serialize_to_json` are removed, and `SerializesEvent` and
+  `SerializesCommand` store the JSON as a hash. The event store
   deserializes loaded events directly from their JSON instead of using
   the `event_record_class`, which makes loading events about 40% faster.
 
 - Breaking: creating a record whose table has a `created_at` column
   without a `created_at` fails with a
-  `Persistors::MissingCreatedAtError`, with all persistors. The
-  persistors used the current time, so the record got other timestamps
-  when the events were replayed. Pass the `created_at` of the event,
-  which is also used as `updated_at` unless that is given.
-  `create_or_update_record` no longer defaults its `created_at` to the
-  current time.
+  `Persistors::MissingCreatedAtError`, with all persistors. Pass the
+  `created_at` of the event. `create_or_update_record` no longer
+  defaults its `created_at` to the current time. See [Creating a
+  Record](https://www.sequent.io/docs/concepts/projector.html#creating-a-record).
 
 - Breaking: `Sequent.configuration.time_precision` uses the current value of
   `ActiveSupport::JSON::Encoding.time_precision` when it is not set,
@@ -168,17 +123,11 @@ same API behaves differently), `Deprecated:`, `Feature:` and `Bug:`.
   the event store keeps.
 
 - Breaking: `==`, `eql?` and `hash` of value objects, events and
-  commands are strict. Two objects are equal when they are of the same
-  class and their attributes, taken from the instance variables and not
-  through the readers, are strictly equal: 1 is not 1.0, a
-  `HashWithIndifferentAccess` is not a `Hash`, a symbol key is not a
-  string key, a hash with a default is not one without, and a
-  `DateTime` is only equal to a `DateTime`. A `Time` and an
-  `ActiveSupport::TimeWithZone` are equal when they are the same instant
-  at full precision, and so are two `DateTime`s, where the comparison
-  used to stop at the second. This affects `Set`, hash keys, `uniq` and
-  comparisons in specs. Create values of the declared type, and define
-  `==` on a value object that needs another equality.
+  commands are strict: the objects must be of the same class and their
+  attributes of the same class and strictly equal, so 1 is not 1.0 and a
+  symbol key is not a string key. This affects `Set`, hash keys, `uniq`
+  and comparisons in specs. See
+  [Equality](https://www.sequent.io/docs/concepts/value-object.html#equality).
 
 - Breaking: a time precision beyond microseconds is not supported, since
   PostgreSQL keeps times to the microsecond. Setting
@@ -187,112 +136,57 @@ same API behaves differently), `Deprecated:`, `Feature:` and `Bug:`.
   `ActiveSupport::JSON::Encoding`.
 
 - Breaking: the event store publishes the events as they are loaded from
-  it, so projectors and workflows see the same values when the events
-  are stored and when they are replayed: times truncated to the
-  `time_precision`, symbols as strings and attributes cast to their
-  type. Event handlers can therefore receive other values than before.
-  The aggregate keeps the values it applied. Storing an event whose
-  `created_at` is not a `Time` or `ActiveSupport::TimeWithZone`, such as
-  a `String`, `Date` or `DateTime`, or whose `sequence_number` is not a
-  positive `Integer`, fails instead of converting it. The event store also fails
-  on an `aggregate_id` that is not a lowercase UUID, such as one in
-  uppercase, which it used to store as its lowercase form. The test
-  event store still accepts any `aggregate_id`. An event whose
-  `aggregate_id` differs from that of its stream is refused, by the test
-  event store and the dry run as well.
+  it, so event handlers can receive other values than before, the same
+  as when the events are replayed. Storing an event whose `created_at`,
+  `sequence_number` or `aggregate_id` has the wrong type or format, or
+  whose `aggregate_id` differs from its stream, fails instead of
+  converting it. See [Storing
+  events](https://www.sequent.io/docs/concepts/event.html#storing-events).
 
 - Breaking: Sequent uses Ruby's `json` gem instead of Oj to serialize
-  and load events, commands and snapshots. `Sequent::Core::Json`
-  replaces `Sequent::Core::Oj`, which is deprecated (see below).
-  Sequent no longer depends on Oj, and no longer
-  sets `Oj.default_options`. Applications using Oj directly must depend
-  on it and configure it themselves: without `mode: :rails`, `Oj.dump`
-  writes a symbol key like `:foo` as `":foo"` instead of `"foo"`.
-  Differences with the JSON Oj wrote and loaded:
-
-  - Numbers in untyped values, such as in a `Hash` attribute, load as
-    `Float`, also when they have more digits than a `Float` keeps. Oj
-    loaded those as `BigDecimal`. `BigDecimal` attributes are written
-    as strings and load as before.
-  - `<`, `>`, `&`, U+2028 and U+2029 in strings are written as they
-    are instead of escaped. The values are the same once loaded.
-  - Times are written using `Sequent.configuration.time_precision`,
-    also when it differs from ActiveSupport's, and always in ISO 8601,
-    also when `ActiveSupport.use_standard_json_time_format` is disabled.
-  - `Sequent::Core::Json.strict_load` fails with a `JSON::ParserError`
-    on an object with a duplicate key, where Oj kept the last value.
-    Stored events have none, since `jsonb` keeps one value per key, but
-    other JSON loaded with it, also through `Sequent::Core::Oj`, can.
-  - JSON nested more than 100 levels deep fails with a
-    `JSON::NestingError`, when writing as well as when loading.
+  and load events, commands and snapshots, and `Sequent::Core::Json`
+  replaces `Sequent::Core::Oj`. Sequent no longer depends on Oj or sets
+  `Oj.default_options`, and the JSON differs in a few cases. See [From
+  Oj to json](https://www.sequent.io/docs/upgrade-guide.html#from-oj-to-json).
 
 - Breaking: the handler blocks of message handlers are methods, so a
   block with more required parameters than the message raises an
   `ArgumentError`.
 
 - Breaking: a `CHECK` constraint on the `events` table refuses a
-  `sequence_number` below 1. The migration adds it `NOT VALID`, so it
-  does not check the events already stored and takes its lock only
-  briefly. Validate it when convenient with `ALTER TABLE
-  sequent_schema.events VALIDATE CONSTRAINT
-  events_sequence_number_check`, which reads every event. Requires
-  running the Sequent migrations.
+  `sequence_number` below 1. Requires running the Sequent migrations,
+  which add it `NOT VALID`: validate it when convenient, see [Event
+  store migrations](https://www.sequent.io/docs/upgrade-guide.html#event-store-migrations).
 
-- Behaviour: `MessageRouter#match_message` returns a frozen empty set when no
-  handler matches the message, instead of allocating a new set. This
-  avoids an allocation for every message handler that does not handle
-  a message, like aggregates applying events and event handlers that
-  get every published event.
+- Behaviour: `MessageRouter#match_message` returns a frozen empty set
+  when no handler matches the message, instead of allocating a new set
+  for every message handler that does not handle a message.
 
-- Behaviour: `load_events` looks up an aggregate's events partition key first and
-  then queries the events with that key as a parameter, so a custom
-  plan can prune the events partitions while planning. It is now
-  `STABLE`, which runs both queries against the same snapshot. It
-  returns the snapshot and the events after it from separate
-  statements, so the events come straight from the index in sequence
-  number order instead of being sorted together with the snapshot.
-  `load_event` loads by partition key the same way. The other read-only
-  functions (`load_latest_snapshot`, `aggregates_that_need_snapshots`,
-  `enrich_event_json` and `enrich_command_json`) are `STABLE` too, and
-  the two `enrich_*` functions are `PARALLEL SAFE`, so queries over the
-  `event_records` and `command_records` views can use parallel workers.
+- Behaviour: `load_events` and `load_event` look up the events partition
+  key of an aggregate first, so the events partitions can be pruned
+  while planning, and `load_events` reads the events in sequence number
+  order from the index. The read-only SQL functions are `STABLE` and
+  the `enrich_*` functions `PARALLEL SAFE`. See [Storing and loading
+  events](https://www.sequent.io/docs/concepts/event_store.html#storing-and-loading-events).
 
-- Behaviour: `ReplayOptimizedPostgresPersistor#flush` loads the records of each
-  table using `COPY`, also for small numbers of records that used to be
-  inserted using one `INSERT` statement per record. Values that already
-  have the Ruby class of their column type (integers, decimals, dates,
-  timestamps, booleans and strings) are encoded by the C encoders of the
-  `pg` gem instead of being serialized by ActiveRecord, which makes
-  flushing about four times as fast. All other values are still
-  serialized by ActiveRecord, so the stored values do not change.
+- Behaviour: `ReplayOptimizedPostgresPersistor#flush` loads the records
+  of each table using `COPY`, also for small numbers of records, which
+  makes flushing about four times as fast. A column without a value
+  whose default the database computes is left out of the `COPY` instead
+  of loaded as `NULL`, and an `id` with a value is no longer left out.
+  See [Persistors](https://www.sequent.io/docs/concepts/projector.html#persistors).
 
-  A column without a value whose default the database computes (like a
-  serial column, including `id`, or a default of `now()`) is left out of
-  the `COPY`, so the database computes its value, like ActiveRecord
-  does. Records that leave out different columns are loaded using a
-  `COPY` per set of columns, in a single transaction per table; usually
-  all records of a table leave out the same columns. Before, these
-  columns were loaded as `NULL`, except for `id`, which was always left
-  out, also when it had a value. A computed column updated to `nil` by
-  the persistor is loaded as `NULL`, like ActiveRecord updates it. Specs
-  check that the persistors store the same values, and document where
-  they differ, like on views.
-
-- Behaviour: the `ActiveRecordPersistor` stores `created_at` as `updated_at` when
-  creating a record with only `created_at`, like the
-  `ReplayOptimizedPostgresPersistor` already did. Before, ActiveRecord
-  set `updated_at` to the current time, so replaying a projector changed
-  the `updated_at` of its records. The `ReplayOptimizedPostgresPersistor`
-  no longer replaces a given `updated_at` with `created_at`, and sets the
-  timestamps without a value to the current time when creating a record
-  (if `record_timestamps` is enabled), like ActiveRecord does, instead of
-  loading them as `NULL`.
+- Behaviour: the `ActiveRecordPersistor` stores `created_at` as
+  `updated_at` when creating a record with only `created_at`, so a
+  replay no longer changes `updated_at`. The
+  `ReplayOptimizedPostgresPersistor` keeps a given `updated_at`, and sets
+  timestamps without a value to the current time instead of `NULL`. See
+  [Persistors](https://www.sequent.io/docs/concepts/projector.html#persistors).
 
 - Behaviour: the `ActiveRecordTransactionProvider` no longer starts a
   nested transaction (savepoint) by default, so an `ActiveRecord::Rollback`
-  in a command no longer only rolls back that command. Use
-  `transaction(requires_new: true)` or
-  `ActiveRecord::Base.transaction(requires_new: true)` for that.
+  in a command no longer only rolls back that command. See
+  [Transactions](https://www.sequent.io/docs/concepts/command-service.html#transactions).
 
 - Behaviour: `after_commit` callbacks run when the database transaction
   is committed, using ActiveRecord's transaction callbacks, instead of
@@ -301,15 +195,8 @@ same API behaves differently), `Deprecated:`, `Feature:` and `Bug:`.
 - Behaviour: a change to the `events_partition_key` of an aggregate is
   recorded in `partition_key_changes`, and its events only move to the
   new partition when `rake sequent:aggregates:update_partition_keys[limit]`
-  runs, which should be scheduled. Each run applies at most `limit`
-  changes, so choose a limit that suits the number of events of your
-  aggregates. Aggregates that another transaction has locked are
-  skipped instead of waited for.
-  The task locks the replay states in `ROW EXCLUSIVE` mode and fails
-  with a `ConcurrentMigration` while a replay is running, so events do
-  not move while a replay reads them. An application that moves partition keys itself
-  should take the same lock and check `ReplayState.replaying` in the
-  same transaction.
+  runs, which should be scheduled. See [Moving events to a new
+  partition](https://www.sequent.io/docs/concepts/migrations.html#moving-events-to-a-new-partition).
 
 - Behaviour: storing events locks the aggregate row, and concurrent
   writers to the same aggregate get an optimistic locking error instead
@@ -366,174 +253,57 @@ same API behaves differently), `Deprecated:`, `Feature:` and `Bug:`.
   `ActiveRecordTransactionProvider.new` warns; use an explicit
   `ActiveRecord::Base.transaction(requires_new: true)` instead.
 
-- Feature: a record class that includes `Sequent::Core::ProjectionRecord` can
-  only be written by projectors, unless writing is allowed using
-  `Sequent::Core::ProjectionWrites`. The `have_no_write_callbacks`
-  matcher of `Sequent::Test::ProjectionRecordHelpers` checks that such a
-  record class has no write callbacks or validations, which do not run
-  when replaying. See
-  [read-only records](https://www.sequent.io/docs/concepts/projector.html#read-only-records).
+- Feature: a record class that includes `Sequent::Core::ProjectionRecord`
+  can only be written by projectors, unless writing is allowed using
+  `Sequent::Core::ProjectionWrites`, and the `have_no_write_callbacks`
+  matcher checks that it has no write callbacks or validations. See
+  [Read-only records](https://www.sequent.io/docs/concepts/projector.html#read-only-records).
 
-- Feature: message handlers (like projectors and workflows) support hooks that
-  run before, after or around each invocation of a handler block, for
-  example to add instrumentation. The hooks are only run when a handler
-  block is invoked, receive the messages it handles, and are inherited
-  by subclasses:
-
-  ```ruby
-  class ApplicationProjector < Sequent::Projector
-    self.abstract_class = true
-
-    around_handler :instrument
-
-    def instrument(messages)
-      Instrumenter.instrument("#{messages.first.class}.#{self.class}") { yield }
-    end
-  end
-  ```
-
-  An `around_handler` hook skips the handler block by not continuing.
-  Prefer these hooks over overriding `dispatch_message`.
+- Feature: message handlers (like projectors and workflows) support
+  `before_handler`, `after_handler` and `around_handler` hooks that run
+  around each invocation of a handler block, for example to add
+  instrumentation. Prefer these over overriding `dispatch_message`. See
+  [Hooks around message
+  handlers](https://www.sequent.io/docs/concepts/advanced.html#hooks-around-message-handlers).
 
 - Feature: the `AggregateRepository` calls `invariants!` on an aggregate
-  after loading it from the event store and before committing its
-  uncommitted events. `AggregateRoot#invariants!` does nothing; an
-  aggregate overrides it to check its state. An exception raised by
-  `invariants!` is passed, with the aggregate and `:load` or
-  `:commit`, to the configurable `aggregate_invariant_violation_handler`,
-  which by default raises an `AggregateInvariantViolationError` with
-  the aggregate type, id and phase and the original exception as its
-  cause. An `InvariantsAppliedEvents` is raised when `invariants!`
-  applies events.
+  after loading it and before committing its events. An aggregate
+  overrides it to check its state, and the
+  `aggregate_invariant_violation_handler` setting decides what happens
+  when it raises. See [Checking
+  invariants](https://www.sequent.io/docs/concepts/aggregate-root.html#checking-invariants).
 
 - Feature: Sequent supports zero-downtime deployments (rolling
-  upgrades). The enabled projectors are tracked in the
-  `projector_states` table. Use the `ActiveProjectorsEventPublisher` as
-  the `event_publisher` to enable this feature.
-
-  Only projectors that are active process events during normal
-  operation. Publishing an event fails with a
-  `ProjectorIsActivatingError` while a projector is activating, and with
-  a `DifferentProjectorVersionIsActiveError` when a different version
-  of a projector is active. Replaying does not use an event publisher
-  and does not check the projector state, since it writes to temporary
-  tables until the replay is finalized.
-
-  The version of a projector is set with `self.version = 2` in the
-  projector, and defaults to the version of `migrations_class`, or 1
-  when there is none.
-
-  When an unknown projector is active all event processing is blocked.
-  This allows deploying a new version while the old version of the code
-  is still running and processing events. Only after executing
-  `Sequent.activate_current_configuration!` does the new code start
-  processing events, while the old code is blocked. At this moment
-  traffic can be redirected from the old version to the new version.
-
-  Activating the current configuration is part of the `migrate:offline`
-  rake task, so the current deployment process (run online migrations,
-  take old code offline, run offline migrations, start running the new
-  code) keeps working as is.
-
-  See https://sequent.io/docs/concepts/migrations.html for more
-  information.
+  upgrades). The state and version of each projector are tracked in the
+  `projector_states` table, and the `ActiveProjectorsEventPublisher`
+  only publishes events to the active projectors. Set it as the
+  `event_publisher` to use this. See [Projector
+  states](https://www.sequent.io/docs/concepts/migrations.html#projector-states).
 
 - Feature: projectors are replayed in the background, while the
-  application keeps running, using `ProjectorsReplayer` and these rake
-  tasks:
+  application keeps running, using `ProjectorsReplayer` and the
+  `sequent:projectors:replay:*` rake tasks. `sequent:connect` connects
+  to the database for your own tasks. See
+  [Migrations](https://www.sequent.io/docs/concepts/migrations.html),
+  [Replay hooks](https://www.sequent.io/docs/concepts/migrations.html#replay-hooks)
+  and [Views, statistics and
+  publications](https://www.sequent.io/docs/concepts/migrations.html#views-statistics-and-publications).
 
-  - `sequent:projectors:replay:prepare[Projector,...]` creates the
-    replay schema with the tables of the given projectors, or of all
-    projectors.
-  - `sequent:projectors:replay:replay` does the initial replay and
-    `sequent:projectors:replay:catchup` replays the events stored since.
-    Both take the `replay_group_target_size` and
-    `number_of_replay_processes`.
-  - `sequent:projectors:replay:optimize` creates the indexes, vacuums
-    and analyzes the replayed tables.
-  - `sequent:projectors:replay:golive` replays the remaining events and
-    replaces the tables in the view schema with the replayed tables,
-    moving the old ones to the archive schema.
-  - `sequent:projectors:replay:all` runs prepare, replay, catchup,
-    optimize, catchup and golive.
-  - `sequent:projectors:replay:status` shows the replay state and
-    `sequent:projectors:replay:abort` deletes the replay schema.
-  - `sequent:projectors:status` shows the projector states,
-    `sequent:projectors:deactivate[Projector,...]` stops projectors
-    from processing events and
-    `sequent:projectors:deactivate_unknown_projectors` does so for the
-    projectors that are not in the configuration. Their tables stay.
-  - `sequent:connect` connects to the database for your own tasks.
-
-  It is configured using `replay_schema_name`, `archive_schema_name`,
-  `projectors_replayer_after_prepare_hook`,
-  `projectors_replayer_after_activate_hook` and
-  `projectors_replayer_total_lock_timeout`, and projectors can manage
-  tables through views. Indexes other than those that enforce a
-  constraint are not created in the replay schema until `optimize`; a
-  projector lists the ones its own queries need while replaying in
-  `self.additional_replay_indexes`, as names or regular expressions.
-
-  The extended statistics objects (`CREATE STATISTICS`) of the managed
-  tables are kept. They are copied to the replay schema when preparing,
-  so `ANALYZE` fills them before activation, and moved along with their
-  tables when activating. Preparing and activating fail when a
-  statistics object on a managed table lives outside the view schema;
-  drop it and recreate it in the view schema before preparing the
-  replay, or after activating it.
-
-  Activating fails when a publication lists a managed table by name
-  (`CREATE PUBLICATION ... FOR TABLE`). The publication would keep the
-  archived table and silently stop publishing the replayed one. Remove
-  the table from the publication before activating, and resynchronize
-  the subscribers afterwards. Publications `FOR ALL TABLES` or `FOR
-  TABLES IN SCHEMA` include the replayed tables by themselves.
-
-  Preparing for activation and activating are refused when the view
-  schema tables of the replayed projectors changed since the replay was
-  prepared, since activating replaces them with the replayed tables,
-  which do not have the change. Prepare the replay again instead.
-  Changes to the replay schema tables are allowed. A replay prepared
-  before upgrading is not checked. Requires running the Sequent
-  migrations.
-
-- Feature: to prepare for rolling upgrades of Sequent based applications the
-  snapshot of an aggregate can now be versioned. This means that
-  whenever the snapshot format changes you should either delete all
-  snapshot on deployment of the new version (and ensure no old code is
-  running, which is a current requirement) or you should increment the
-  snapshot version using `enable_snapshots version: 2`. In this case the
-  old version of the code will continue to use snapshot version 1 (the
-  default version) while new code will only use snapshot version 2.
-  The `aggregate_snapshot_versions` setting is a proc that returns the
-  snapshot version for an aggregate class, by default the version of
-  its `enable_snapshots`.
-  `rake sequent:snapshots:delete_unknown_snapshot_versions` deletes the
-  snapshots with a lower version than currently supported.
+- Feature: snapshots are versioned using `enable_snapshots version: 2`,
+  so the old and the new version of an application can take snapshots
+  in their own format during a rolling upgrade. See [Versioned
+  snapshots](https://www.sequent.io/docs/concepts/snapshotting.html#versioned-snapshots).
 
 - Feature: `AggregateRepository#find_aggregates_by_unique_key_containing(scope,
   partial_key, clazz = nil)` loads every aggregate whose unique key in
-  `scope` contains `partial_key`, using PostgreSQL's jsonb `@>`: a key
-  `{employee_id: 'e1', period: '2024-01'}` is found by `{employee_id:
-  'e1'}`. An optional block receives each matching key and decides
-  which aggregates are loaded, for conditions a containment check
-  cannot express. Aggregates in the repository are matched on their
-  current unique keys, so an aggregate that is added but not yet
-  committed is found, and one whose key changed since it was loaded is
-  only found by its new key. A GIN index on the scope and key makes
-  the lookup efficient. `rake sequent:install:migrations` installs the
-  migration that creates it, along with the others. The index is built
-  concurrently, so it does not block writes. It needs the `btree_gin`
-  extension for the scope column, which the migration creates in the
-  event store schema with `CREATE EXTENSION IF NOT EXISTS`;
-  `btree_gin` is a trusted extension, so the database owner can create
-  it.
+  `scope` contains `partial_key`, using PostgreSQL's jsonb `@>`. See
+  [Finding aggregates by unique
+  key](https://www.sequent.io/docs/concepts/aggregate-repository.html#finding-aggregates-by-unique-key).
 
 - Feature: `AggregateRepository#find_aggregate` and
   `#find_aggregate_by_unique_key` load an aggregate, or return `nil` when
-  it does not exist. `find_aggregate_by_unique_key` matches the
-  aggregates in the repository on their current unique keys like
-  `find_aggregates_by_unique_key_containing`.
+  it does not exist. See [Finding aggregates by unique
+  key](https://www.sequent.io/docs/concepts/aggregate-repository.html#finding-aggregates-by-unique-key).
 
 - Feature: aggregate observers (`Sequent::AggregateObserver`, the
   `aggregate_observers` setting and the `when_event_observed` test helper)
@@ -553,19 +323,16 @@ same API behaves differently), `Deprecated:`, `Feature:` and `Bug:`.
   types and snapshot versions in the event store
   (`EventStore#register_types!`).
 
-- Feature: `before_apply`, `after_apply` and `around_apply` hooks run code before,
-  after or around each event an aggregate root applies, for example to
-  check a condition that must hold before and after every change. They
-  do not run when the aggregate is loaded, and take `only:` or `except:`
-  with the same event classes and message matchers as `on`. See
-  [hooks around applying events](https://www.sequent.io/docs/concepts/aggregate-root.html#hooks-around-applying-events).
+- Feature: `before_apply`, `after_apply` and `around_apply` hooks run
+  code before, after or around each event an aggregate root applies,
+  but not when it is loaded. See [hooks around applying
+  events](https://www.sequent.io/docs/concepts/aggregate-root.html#hooks-around-applying-events).
 
-- Feature: set `Sequent.configuration.verify_event_serialization`, for
-  instance in specs, to fail when an event changes when it is stored,
-  other than by truncating its times, so the domain code can be fixed.
-  Set `Sequent.configuration.event_serialization_error_handler` to
-  report the error instead, for instance in production, without failing
-  the command.
+- Feature: set `Sequent.configuration.verify_event_serialization` to
+  fail when an event changes when it is stored, other than by
+  truncating its times, or `event_serialization_error_handler` to
+  report it instead. See [Storing
+  events](https://www.sequent.io/docs/concepts/event.html#storing-events).
 
 - Bug: `valid_date?` returns `false` for values that are not strings,
   instead of raising a `NoMethodError`.
@@ -582,19 +349,16 @@ same API behaves differently), `Deprecated:`, `Feature:` and `Bug:`.
 - Bug: the event that fails is logged when replaying fails.
 
 - Bug: the `ReplayOptimizedPostgresPersistor` no longer leaves lazy
-  transactions disabled on its connection. The COPY that loads the
-  replayed records takes the raw connection, which made ActiveRecord
-  send BEGIN and COMMIT for every later transaction on that
-  connection, also for one that runs no query.
+  transactions disabled on its connection, which made ActiveRecord send
+  BEGIN and COMMIT for every later transaction on that connection.
 
-- Bug: the `ActiveRecordPersistor` set `updated_at` to the current
-  time when a block given to `do_with_record`, `do_with_records` or
-  `create_or_update_record` changed an existing record without setting
+- Bug: the `ActiveRecordPersistor` set `updated_at` to the current time
+  when a block given to `do_with_record`, `do_with_records` or
+  `create_or_update_record` changed a record without setting
   `updated_at`, and when `update_record` changed a record whose
-  `updated_at` was already the time of the event. A replay with the
-  `ReplayOptimizedPostgresPersistor` kept the earlier `updated_at`. Block
-  based updates now only change `updated_at` when it is set, so it is
-  the same after a replay.
+  `updated_at` was already the time of the event, so a replay gave
+  another `updated_at`. See [Updating a
+  record](https://www.sequent.io/docs/concepts/projector.html#updating-a-record).
 
 # Changelog 8.2.0
 
