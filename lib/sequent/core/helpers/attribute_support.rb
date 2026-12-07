@@ -241,7 +241,8 @@ module Sequent
           return if string_keys.empty?
 
           fail ArgumentError,
-               "#{self.class.name} must be given symbol keys, got string keys: #{string_keys.join(', ')}"
+               "#{self.class.name} must be given symbol keys, got string keys: #{string_keys.join(', ')}. " \
+               'Use deserialize_from_json to create it from parsed JSON.'
         end
 
         def value_as_json(value, opts)

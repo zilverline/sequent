@@ -589,7 +589,8 @@ describe Sequent::Core::Helpers::AttributeSupport do
     it 'fails on string keys instead of ignoring the values' do
       expect { WithStreet.new('street' => 'x') }.to raise_error(
         ArgumentError,
-        'WithStreet must be given symbol keys, got string keys: street',
+        'WithStreet must be given symbol keys, got string keys: street. ' \
+        'Use deserialize_from_json to create it from parsed JSON.',
       )
     end
 
