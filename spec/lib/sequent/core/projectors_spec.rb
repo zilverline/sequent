@@ -32,4 +32,24 @@ describe Sequent::Core::Projectors do
       )
     end
   end
+
+  describe '.find_by_managed_table' do
+    it 'leaves out anonymous projectors, which cannot have a projector state' do
+      record_class = stub_const('ProjectorsSpecRecord', Class.new(Sequent::ApplicationRecord))
+      named_projector = stub_const(
+        'ProjectorsSpecNamedProjector',
+        Class.new(Sequent::Projector) do
+          self.skip_autoregister = true
+          manages_tables record_class
+        end,
+      )
+      anonymous_projector = Class.new(Sequent::Projector) do
+        self.skip_autoregister = true
+        manages_tables record_class
+      end
+
+      expect(subject.find_by_managed_table(record_class)).to eq([named_projector])
+      expect(subject.projectors).not_to include(anonymous_projector)
+    end
+  end
 end
