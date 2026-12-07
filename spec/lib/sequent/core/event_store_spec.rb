@@ -12,7 +12,7 @@ describe Sequent::Core::EventStore do
   class MyAggregate < Sequent::Core::AggregateRoot
     enable_snapshots version: 42, default_threshold: 1
 
-    def event = apply(MyEvent, data: 123)
+    def event = apply(MyEvent, data: '123')
 
     on MyEvent do
     end
@@ -1152,7 +1152,7 @@ describe Sequent::Core::EventStore do
     end
 
     it 'publishes the events with the values that are loaded from the event store, like a replay' do
-      commit(event(name: :symbol, count: '4', at: time, payload: {key: :value}))
+      commit(event(name: :symbol, count: 4, at: time, payload: {key: :value}))
 
       _, loaded_events = event_store.load_events(aggregate_id)
       expect(published_events).to eq loaded_events
@@ -1294,6 +1294,8 @@ describe Sequent::Core::EventStore do
       before { Sequent.configuration.verify_event_serialization = true }
 
       it 'fails when an event changes when it is stored' do
+        Sequent.configuration.attribute_type_error_handler = ->(_error) {}
+
         expect { commit(event(name: :symbol, count: '4', payload: {key: 'value'}, tags: [:tag])) }
           .to raise_error(Sequent::Core::EventSerializationError) { |error|
             expect(error.message).to include(
@@ -1304,6 +1306,13 @@ describe Sequent::Core::EventStore do
             )
             expect(error.message).not_to include('created_at')
           }
+      end
+
+      it 'fails on a value that is stored in the JSON form of another type, before comparing the event' do
+        expect { commit(event(name: 'name', count: '4')) }
+          .to raise_error(Sequent::Core::AttributeTypeError, /SerializedEvent#count: "4" is not a valid Integer/)
+
+        expect(event_store.stream_exists?(aggregate_id)).to be false
       end
 
       it 'stores nothing when an event changes when it is stored, so the sequence number can be used again' do
@@ -1365,6 +1374,7 @@ describe Sequent::Core::EventStore do
       end
 
       it 'reports the path to a difference in a nested value' do
+        Sequent.configuration.attribute_type_error_handler = ->(_error) {}
         line_class = Class.new(Sequent::Core::ValueObject) { attrs amount: Integer }
         stub_const('SerializedLine', line_class)
         stub_const('EventWithLines', Class.new(Sequent::Core::Event) { attrs lines: array(SerializedLine) })

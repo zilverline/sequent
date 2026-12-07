@@ -129,11 +129,21 @@ describe Sequent::Core::Event do
   end
 
   context 'created_at time' do
-    it 'will allow dates when already stored' do
-      event = {created_at: Date.new(2022, 1, 1), sequence_number: 1, aggregate_id: '1'}
-      deserialized_event = Sequent::Core::Event.deserialize_from_json(
-        Sequent::Core::Json.strict_load(Sequent::Core::Json.dump(event)),
+    let(:stored_with_date) do
+      Sequent::Core::Json.strict_load(
+        Sequent::Core::Json.dump({created_at: Date.new(2022, 1, 1), sequence_number: 1, aggregate_id: '1'}),
       )
+    end
+
+    it 'does not load a date that is stored as the created_at' do
+      expect { Sequent::Core::Event.deserialize_from_json(stored_with_date) }
+        .to raise_error(Sequent::Core::AttributeTypeError, /Sequent::Core::Event#created_at: "2022-01-01"/)
+    end
+
+    it 'parses a stored date in the local time zone when the attribute type error handler returns' do
+      Sequent.configuration.attribute_type_error_handler = ->(_error) {}
+
+      deserialized_event = Sequent::Core::Event.deserialize_from_json(stored_with_date)
       expect(deserialized_event.created_at).to eq Time.parse('2022-01-01')
     end
   end
