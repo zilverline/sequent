@@ -137,8 +137,7 @@ module Sequent
         query_ids = unique_ids - result.map(&:id)
 
         result += Sequent.configuration.event_store.load_events_for_aggregates(query_ids).map do |stream, events|
-          aggregate_class = Class.const_get(stream.aggregate_type)
-          aggregate_class.load_from_history(stream, events).tap { |aggregate| check_invariants(aggregate, :load) }
+          load_from_history(stream, events).tap { |aggregate| check_invariants(aggregate, :load) }
         end
 
         if result.count != unique_ids.count
@@ -245,6 +244,20 @@ module Sequent
       end
 
       private
+
+      # When the snapshot cannot be loaded and the +snapshot_load_error_handler+ does not raise, the aggregate is loaded
+      # from all its events instead.
+      def load_from_history(stream, events)
+        aggregate_class = Class.const_get(stream.aggregate_type)
+        aggregate_class.load_from_history(stream, events)
+      rescue SnapshotLoadError => e
+        Sequent.configuration.snapshot_load_error_handler.call(e)
+
+        _, all_events = Sequent.configuration.event_store
+          .load_events_for_aggregates([stream.aggregate_id], use_snapshots: false)
+          .first
+        aggregate_class.load_from_history(stream, all_events)
+      end
 
       def aggregates
         Thread.current[AGGREGATES_KEY] ||= {}

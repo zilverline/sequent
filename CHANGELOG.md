@@ -290,6 +290,13 @@ same API behaves differently), `Deprecated:`, `Feature:` and `Bug:`.
   [Hooks around message
   handlers](https://www.sequent.io/docs/concepts/advanced.html#hooks-around-message-handlers).
 
+- Feature: when a snapshot cannot be loaded, the `AggregateRepository`
+  calls the `snapshot_load_error_handler` with a
+  `Sequent::Core::SnapshotLoadError`. It raises by default; when it
+  returns, the aggregate is loaded from all its events. See [Snapshots
+  that cannot be
+  loaded](https://www.sequent.io/docs/concepts/snapshotting.html#snapshots-that-cannot-be-loaded).
+
 - Feature: the `AggregateRepository` calls `invariants!` on an aggregate
   after loading it and before committing its events. An aggregate
   overrides it to check its state, and the

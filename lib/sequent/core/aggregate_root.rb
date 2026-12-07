@@ -40,6 +40,22 @@ module Sequent
       end
     end
 
+    # Raised when the snapshot of an aggregate cannot be unmarshaled, for instance because a class in the aggregate's
+    # state changed since the snapshot was taken. Its +cause+ is the error +Marshal.load+ raised.
+    class SnapshotLoadError < RuntimeError
+      attr_reader :aggregate_type, :aggregate_id, :snapshot_sequence_number
+
+      def initialize(aggregate_type, snapshot_event, exception)
+        @aggregate_type = aggregate_type
+        @aggregate_id = snapshot_event.aggregate_id
+        @snapshot_sequence_number = snapshot_event.sequence_number
+        super(
+          "Cannot load the snapshot of #{aggregate_type} #{aggregate_id} at sequence number " \
+          "#{snapshot_sequence_number}: #{exception.message}",
+        )
+      end
+    end
+
     # Base class for all your domain classes.
     #
     # +load_from_history+ functionality to be loaded_from_history, meaning a stream of events.
@@ -64,8 +80,12 @@ module Sequent
             fail "incompatible snapshot version #{first.snapshot_version}, expected #{snapshot_version}"
           end
 
-          # rubocop:disable-next Security/MarshalLoad
-          aggregate_root = Marshal.load(Base64.decode64(first.data))
+          aggregate_root = begin
+            # rubocop:disable-next Security/MarshalLoad
+            Marshal.load(Base64.decode64(first.data))
+          rescue StandardError => e
+            raise SnapshotLoadError.new(name, first, e)
+          end
           aggregate_root.latest_snapshot_sequence_number = first.sequence_number
           rest.each { |x| aggregate_root.apply_event(x) }
         else

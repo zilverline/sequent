@@ -65,6 +65,29 @@ type (version 1 for a type without one), and with them the snapshots of those ve
 newer than the current one are kept, since a deployment running newer code may still use them, so
 run it once the old version of your application no longer runs.
 
+## Snapshots that cannot be loaded
+
+A snapshot is the AggregateRoot serialized with `Marshal`. When a class in its state changes
+incompatibly, for instance a `Data` or `Struct` that gets another member, or a class that is
+renamed or removed, `Marshal` cannot load the snapshot. The AggregateRepository then calls the
+`snapshot_load_error_handler` of the [configuration](configuration.html) with a
+`Sequent::Core::SnapshotLoadError`, which has the `aggregate_type`, `aggregate_id`,
+`snapshot_sequence_number` and the error `Marshal.load` raised as its `cause`.
+
+By default the handler raises the error, so loading the AggregateRoot fails. A handler that returns
+lets the repository load the AggregateRoot from all its events instead, for instance one that
+reports the error:
+
+```ruby
+Sequent.configure do |config|
+  config.snapshot_load_error_handler = ->(error) { ErrorReporter.report(error) }
+end
+```
+
+The snapshot stays in the event store, so every load of the AggregateRoot reads it again until a
+newer snapshot replaces it. Increase the snapshot version of the AggregateRoot (see [Versioned
+snapshots](#versioned-snapshots)) or delete its snapshots when you change its state incompatibly.
+
 ## Deleting snapshots
 
 Instead of increasing the version you can delete all snapshots whenever a new version of your
