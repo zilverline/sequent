@@ -70,16 +70,23 @@ module Sequent
         SQL
       end
 
-      def delete_unknown_snapshot_versions
-        connection.exec_update(<<~EOS, 'delete_unknown_snapshot_versions', [snapshot_version_by_type.to_json])
+      # Higher versions are kept, since a deployment running newer code may still use them.
+      def delete_outdated_snapshot_versions
+        connection.exec_update(<<~EOS, 'delete_outdated_snapshot_versions', [snapshot_version_by_type.to_json])
           DELETE FROM aggregates_that_need_snapshots s
            USING aggregate_types type
            WHERE s.aggregate_type_id = type.id
-             AND s.snapshot_version <> COALESCE(
+             AND s.snapshot_version < COALESCE(
                    ($1::jsonb->>(type.type))::integer,
                    1
                  );
         EOS
+      end
+
+      # @deprecated Use +delete_outdated_snapshot_versions+.
+      def delete_unknown_snapshot_versions
+        warn '[DEPRECATED] use `delete_outdated_snapshot_versions` instead'
+        delete_outdated_snapshot_versions
       end
 
       # Deletes all snapshots for aggregate_id with a sequence_number lower than the specified sequence number.

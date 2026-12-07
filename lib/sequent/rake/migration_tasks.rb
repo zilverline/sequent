@@ -382,9 +382,17 @@ module Sequent
             desc <<~EOS
               Delete all aggregate snapshots with a lower snapshot version than currently supported.
             EOS
-            task delete_unknown_snapshot_versions: :connect do
-              Sequent.configuration.event_store.delete_unknown_snapshot_versions
+            task delete_outdated_snapshot_versions: :connect do
+              Sequent.configuration.event_store.delete_outdated_snapshot_versions
               Sequent.logger.info 'Deleted all lower snapshot versions from the event store'
+            end
+
+            desc <<~EOS
+              Deprecated, use sequent:snapshots:delete_outdated_snapshot_versions.
+            EOS
+            task delete_unknown_snapshot_versions: :connect do
+              warn '[DEPRECATED] use `rake sequent:snapshots:delete_outdated_snapshot_versions` instead'
+              ::Rake::Task['sequent:snapshots:delete_outdated_snapshot_versions'].invoke
             end
           end
 
