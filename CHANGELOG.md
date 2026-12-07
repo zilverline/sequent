@@ -46,8 +46,13 @@ same API behaves differently), `Deprecated:`, `Feature:` and `Bug:`.
   [Snapshots](https://www.sequent.io/docs/upgrade-guide.html#snapshots).
 
 - Breaking: `Persistor#commit` and `Projector#commit` are renamed to `flush`.
-  `commit` is a deprecated alias. Custom persistors must implement
-  `flush`.
+  Custom persistors must implement `flush`.
+
+- Breaking: creating an event, command or value object with attributes
+  it does not declare always fails with an `UnknownAttributeError`, and
+  the `strict_check_attributes_on_apply_events` setting is removed.
+  Deserializing still ignores unknown attributes, so stored events keep
+  loading.
 
 - Breaking: replaying passes the replayed events directly to the
   projectors instead of using an event publisher. Subclasses of the
@@ -63,8 +68,9 @@ same API behaves differently), `Deprecated:`, `Feature:` and `Bug:`.
   `primary_database_key` and `primary_database_role` are removed. See
   [Database connection](https://www.sequent.io/docs/concepts/configuration.html#database-connection).
 
-- Breaking: the settings `enable_multiple_database_support` and
-  `can_use_multiple_databases?`, and the database constants and
+- Breaking: the settings `enable_multiple_database_support`,
+  `can_use_multiple_databases?` and `snapshot_record_class` (which had no
+  effect), and the database constants and
   `MIGRATIONS_CLASS_NAME` are removed. The default `migrations_class` is
   `nil` instead of `Sequent::Migrations::Projectors`. See [Database
   connection](https://www.sequent.io/docs/upgrade-guide.html#database-connection)
@@ -119,11 +125,24 @@ same API behaves differently), `Deprecated:`, `Feature:` and `Bug:`.
   instead of the value ActiveSupport had when Sequent was loaded.
   `Sequent::Configuration::DEFAULT_TIME_PRECISION` is removed.
 
-- Breaking: the `CommandService` calls the `transaction` method of the
-  transaction provider, which custom transaction providers must
-  implement. `transactional` is a deprecated alias.
-  `ActiveRecordTransactionProvider#transaction` no longer starts a
-  nested transaction by default, see the behaviour change below.
+- Breaking: the `transactional` method of the transaction providers is
+  removed; the `CommandService` calls `transaction`, which custom
+  transaction providers must implement. `ActiveRecordTransactionProvider.new`
+  no longer takes `requires_new:`; use `transaction(requires_new: true)`
+  or `ActiveRecord::Base.transaction(requires_new: true)` where you need a
+  nested transaction, which `transaction` no longer starts by default;
+  see the behaviour change below.
+
+- Breaking: `migrations_class_name` and `migrations_class_name=` are
+  removed; use `migrations_class=`, which takes the class instead of its
+  name: `config.migrations_class_name = 'Migrations'` becomes
+  `config.migrations_class = Migrations`. `Sequent.migration_class` is
+  removed; use `Sequent.migrations_class`, which is `nil` when no
+  migrations class is configured.
+
+- Breaking: the `insert_with_csv_size` argument and attribute of the
+  `ReplayOptimizedPostgresPersistor` are removed, so the indices are the
+  first argument of `ReplayOptimizedPostgresPersistor.new`.
 
 - Breaking: `sequent/test/time_comparison` is removed. It patched the
   comparison of `Time`, `DateTime` and `ActiveSupport::TimeWithZone` to
@@ -273,19 +292,6 @@ same API behaves differently), `Deprecated:`, `Feature:` and `Bug:`.
   since the view schema is created and replayed by the rake tasks and
   the background replay. It does not warn.
 
-- Deprecated: `migrations_class_name=` and `Sequent.migration_class`
-  warn. Use `migrations_class=`, which takes the class instead of its
-  name (`config.migrations_class_name = 'Migrations'` becomes
-  `config.migrations_class = Migrations`), and `Sequent.migrations_class`,
-  which is `nil` when no migrations class is configured.
-
-- Deprecated: the `insert_with_csv_size` argument and attribute of the
-  `ReplayOptimizedPostgresPersistor` are no longer used.
-
-- Deprecated: passing `requires_new: true` to
-  `ActiveRecordTransactionProvider.new` warns; use an explicit
-  `ActiveRecord::Base.transaction(requires_new: true)` instead.
-
 - Feature: a record class that includes `Sequent::Core::ProjectionRecord`
   can only be written by projectors, unless writing is allowed using
   `Sequent::Core::ProjectionWrites`, and the `have_no_write_callbacks`
@@ -392,6 +398,10 @@ same API behaves differently), `Deprecated:`, `Feature:` and `Bug:`.
   `AggregateRepository#update_unique_keys`. Requires running the Sequent
   migrations. See [Changing the unique keys of an
   aggregate](https://www.sequent.io/docs/concepts/aggregate-repository.html#changing-the-unique-keys-of-an-aggregate).
+
+- Bug: the `FakeTransactionProvider` of
+  `Sequent::Test::WorkflowHelpers` never cleared its `after_commit`
+  blocks, so a second `when_event` ran the blocks of the first again.
 
 - Bug: `valid_date?` returns `false` for values that are not strings,
   instead of raising a `NoMethodError`.
