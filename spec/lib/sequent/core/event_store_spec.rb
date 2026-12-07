@@ -454,6 +454,41 @@ describe Sequent::Core::EventStore do
     end
   end
 
+  describe '#update_unique_keys' do
+    before do
+      event_store.commit_events(
+        Sequent::Core::Command.new(aggregate_id:),
+        [
+          [
+            Sequent::Core::EventStream.new(aggregate_type: 'MyAggregate', aggregate_id:),
+            [MyEvent.new(aggregate_id:, sequence_number: 1, created_at: Time.parse('2024-02-29T01:10:12Z'))],
+          ],
+        ],
+      )
+    end
+
+    let(:event_stream) do
+      Sequent::Core::EventStream.new(
+        aggregate_type: 'MyAggregate',
+        aggregate_id:,
+        unique_keys: {email: 'a@example.com'},
+      )
+    end
+
+    it 'stores the unique keys of an aggregate loaded at its latest version' do
+      event_store.update_unique_keys([event_stream.with(aggregate_version: 1)])
+
+      expect(event_store.find_aggregate_id_by_unique_key(:email, 'a@example.com')).to eq(aggregate_id)
+    end
+
+    it 'fails when events were stored after the version the aggregate was loaded at' do
+      expect { event_store.update_unique_keys([event_stream.with(aggregate_version: 0)]) }
+        .to raise_error(Sequent::Core::EventStore::OptimisticLockingError)
+
+      expect(event_store.find_aggregate_id_by_unique_key(:email, 'a@example.com')).to be_nil
+    end
+  end
+
   describe '#commit_events' do
     before do
       event_store.commit_events(

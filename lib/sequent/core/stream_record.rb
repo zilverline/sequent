@@ -11,9 +11,10 @@ module Sequent
       :snapshot_outdated_at,
       :snapshot_version,
       :unique_keys,
+      :aggregate_version,
     ) do
       def initialize(aggregate_type:, aggregate_id:, events_partition_key: '', snapshot_outdated_at: nil,
-                     snapshot_version: 1, unique_keys: {})
+                     snapshot_version: 1, unique_keys: {}, aggregate_version: nil)
         super
       end
     end
