@@ -441,7 +441,14 @@ module Sequent
               desc <<~EOS
                 Replay all projectors and go live
               EOS
-              task all: %i[prepare replay catchup optimize catchup golive]
+              task :all do
+                # Rake runs a prerequisite only once, so the second catchup needs the task re-enabled.
+                %w[prepare replay catchup optimize catchup golive].each do |step|
+                  task = ::Rake::Task["sequent:projectors:replay:#{step}"]
+                  task.reenable
+                  task.invoke
+                end
+              end
 
               desc <<~EOS
                 Prepare the specified projectors for background replay
