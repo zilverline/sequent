@@ -75,7 +75,7 @@ anyway, you **must** also update all Events in your EventStore.
 ## Storing events
 
 Events are stored as JSON, so a replay sees the values as they are deserialized: times truncated to
-the `time_precision`, symbols as strings and attributes cast to their type. The event store
+the `time_precision`, symbols as strings and hashes with string keys. The event store
 therefore publishes the Events as they are loaded from it, so Projectors and Workflows see the same
 values when the Events are stored and when they are replayed. The AggregateRoot keeps the values it
 applied.
@@ -108,6 +108,55 @@ Storing an Event fails with an `ArgumentError`, instead of converting a value, w
 
 The `events` table also has a `CHECK` constraint that refuses a `sequence_number` below 1.
 
+Storing an Event loads it once, so a value that is not the JSON form of its type, such as an `Integer`
+in a `String` attribute, fails when it is stored as well (see [Loading events](#loading-events)).
+
 PostgreSQL keeps times to the microsecond, so a `time_precision` above 6 is not supported. Setting
 `Sequent.configuration.time_precision` above 6 fails, and so does storing Events while it is above
 6, also when it is taken from `ActiveSupport::JSON::Encoding.time_precision`.
+
+## Loading events
+
+Loading an Event, Command or [ValueObject](value-object.html) from JSON accepts only the JSON form of
+the type of each attribute. `nil` is accepted for every type and stays `nil`.
+
+| Type                         | Accepted JSON value                                                     |
+|------------------------------|-------------------------------------------------------------------------|
+| `String`                     | a string                                                                |
+| `Integer`                    | an integer                                                              |
+| `Float`                      | a number                                                                |
+| `BigDecimal`                 | a string that `BigDecimal()` parses, or an integer                      |
+| `Boolean`                    | `true` or `false`                                                       |
+| `Symbol`                     | a string that is not empty                                              |
+| `Date`, `DateTime`, `Time`   | an ISO 8601 string, read with `Date.iso8601`, `DateTime.iso8601` or `Time.iso8601` |
+| `Array`, `Hash`              | an array, an object                                                     |
+| `array(type)`                | an array whose items are accepted for `type`                            |
+| a `ValueObject`              | an object, whose attributes follow the same rules                       |
+
+Other types, such as `Sequent::Secret` or a class with its own `deserialize_from_json`, deserialize the
+value themselves.
+
+Any other value, such as `"7"` or `""` for an `Integer`, `"true"` for a `Boolean` or `12` for a
+`String`, is passed in a `Sequent::Core::AttributeTypeError` to the `attribute_type_error_handler` of
+the [configuration](configuration.html). The error names the class, the attribute (with the index of
+an item of an `array(type)`, such as `lines[2]`), the value and the type. The default handler raises
+it. A handler that returns, for instance one that reports the error, makes Sequent convert the value
+leniently, as Sequent 8 did: `"7x"` becomes `7`, `""` becomes `nil` and a time that is not ISO 8601
+is parsed in the local time zone.
+
+```ruby
+config.attribute_type_error_handler = ->(error) { ErrorReporter.report(error) }
+```
+
+To load a stored value that is not the JSON form of its type, convert it with an
+[upcast](advanced.html#upcasting) on the class the error names:
+
+```ruby
+class InvoiceSent < Sequent::Event
+  attrs amount: Integer
+
+  upcast do |hash|
+    hash['amount'] = Integer(hash['amount'], 10) if hash['amount'].is_a?(String)
+  end
+end
+```

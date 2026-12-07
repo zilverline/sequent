@@ -70,6 +70,21 @@ snapshot cannot be loaded is then loaded from all its events. This also covers s
 old code takes during a rolling deploy. The old snapshots stay until newer snapshots replace them,
 so each load of such an aggregate first reads its old snapshot.
 
+### Attribute types
+
+Sequent 9 loads only the JSON form of the type of an attribute (see [Loading
+events](/docs/concepts/event.html#loading-events)), where Sequent 8 converted any value, so `"7"`
+became `7` for an `Integer`. Events stored with such values fail to load. To find and fix them:
+
+1. Set an `attribute_type_error_handler` that reports the `AttributeTypeError` and returns. Sequent
+   then converts the values as Sequent 8 did.
+2. Add an [upcast](/docs/concepts/advanced.html#upcasting) for every error reported to the class it
+   names, converting the stored value to the JSON form of its type.
+3. Remove the handler, so the default raises again.
+
+With the default handler, storing an event with, for instance, an `Integer` in a `String`
+attribute also fails until the code that applies it is fixed.
+
 ### Database connection
 
 Sequent no longer connects to the database itself. Rails does this for you, and with Sinatra the

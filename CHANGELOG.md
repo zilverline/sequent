@@ -171,6 +171,14 @@ same API behaves differently), `Deprecated:`, `Feature:` and `Bug:`.
   converting it. See [Storing
   events](https://www.sequent.io/docs/concepts/event.html#storing-events).
 
+- Breaking: loading an event, command or value object from JSON accepts
+  only the JSON form of the type of each attribute, such as an integer
+  for an `Integer`, instead of converting any value (`"7x"` became `7`).
+  Any other value is passed in an `AttributeTypeError` to the new
+  `attribute_type_error_handler`, which raises by default. Fix stored
+  values with an upcast. See [Attribute
+  types](https://www.sequent.io/docs/upgrade-guide.html#attribute-types).
+
 - Breaking: Sequent uses Ruby's `json` gem instead of Oj to serialize
   and load events, commands and snapshots, and `Sequent::Core::Json`
   replaces `Sequent::Core::Oj`. Sequent no longer depends on Oj or sets
