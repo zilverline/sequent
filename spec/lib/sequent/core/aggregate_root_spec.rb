@@ -74,6 +74,42 @@ describe Sequent::Core::AggregateRoot do
     expect(subject.uncommitted_events[0].sequence_number).to eq 2
   end
 
+  describe '#stored_sequence_number' do
+    def event(sequence_number)
+      AggregateRootSpecTestEvent.new(aggregate_id:, sequence_number:, organization_id: 'foo', field: 'value')
+    end
+
+    it 'is 0 for a new aggregate, also after applying events' do
+      subject.generate_event
+
+      expect(subject.stored_sequence_number).to eq(0)
+    end
+
+    it 'is the sequence number of the last event loaded from history' do
+      loaded = TestAggregateRoot.load_from_history(:stream, [event(1), event(2)])
+      loaded.generate_event
+
+      expect(loaded.stored_sequence_number).to eq(2)
+    end
+
+    it 'is the sequence number of the last event before a snapshot, whose own sequence number is the next one' do
+      subject.generate_event
+      snapshot_event = subject.take_snapshot
+
+      expect(TestAggregateRoot.load_from_history(:stream, [snapshot_event]).stored_sequence_number).to eq(1)
+      expect(TestAggregateRoot.load_from_history(:stream, [snapshot_event, event(2)]).stored_sequence_number).to eq(2)
+    end
+
+    it 'moves to the last applied event when the events are stored' do
+      subject.generate_event
+      subject.generate_event
+      subject.events_stored!
+
+      expect(subject.stored_sequence_number).to eq(2)
+      expect(subject.uncommitted_events).to be_empty
+    end
+  end
+
   it 'passes data to generated event' do
     subject.generate_event
     expect(subject.uncommitted_events[0].field).to eq 'value'

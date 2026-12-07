@@ -114,6 +114,19 @@ AggregateRoot gets new events after the task loaded it, storing its keys fails w
 `OptimisticLockingError` instead of storing the keys of the older version, and the task loads the
 group again, at most three times.
 
+To store the keys from your own code, for instance from a background job, load the AggregateRoots
+and pass them to `update_unique_keys`:
+
+```ruby
+authors = Sequent.aggregate_repository.load_aggregates(author_ids, Author)
+Sequent.aggregate_repository.update_unique_keys(authors)
+```
+
+It checks each AggregateRoot against its `stored_sequence_number`, the sequence number of its last
+event in the event store when it was loaded or committed, and fails with an `OptimisticLockingError`
+when it got events since. Retry with freshly loaded AggregateRoots. It refuses AggregateRoots with
+uncommitted events, whose keys would not match what is stored.
+
 ## Check if AggregateRoots exists
 
 ```ruby

@@ -773,6 +773,63 @@ describe Sequent::Core::AggregateRepository do
           .to raise_error Sequent::Core::AggregateKeyNotUniqueError
       end
 
+      describe '#update_unique_keys' do
+        def stored_unique_keys
+          Sequent::Core::AggregateUniqueKey.where(aggregate_id: user_id_1).pluck(:scope, :key).to_h
+        end
+
+        before do
+          Sequent.aggregate_repository.add_aggregate(user_1)
+          Sequent.aggregate_repository.commit(DummyCommand.new)
+          Sequent.aggregate_repository.clear
+          Sequent::Core::AggregateUniqueKey.where(aggregate_id: user_id_1).delete_all
+        end
+
+        it 'stores the unique keys of the loaded aggregates' do
+          user = Sequent.aggregate_repository.load_aggregate(user_id_1)
+          Sequent.aggregate_repository.update_unique_keys([user])
+
+          expect(stored_unique_keys).to eq(
+            'user_email' => {'email' => 'alice@example.com'},
+            'user_ssn' => {'ssn' => '123'},
+          )
+        end
+
+        it 'fails when the aggregate got events after it was loaded' do
+          user = Sequent.aggregate_repository.load_aggregate(user_id_1)
+          Sequent.configuration.event_store.commit_events(
+            DummyCommand.new,
+            [
+              [
+                Sequent::Core::EventStream.new(aggregate_type: 'DummyAggregateWithUniqueKeys', aggregate_id: user_id_1),
+                [
+                  DummyWithUniqueKeysCreated.new(
+                    aggregate_id: user_id_1,
+                    sequence_number: 2,
+                    ssn: '456',
+                    email: 'b@example.com',
+                  ),
+                ],
+              ],
+            ],
+          )
+
+          expect { Sequent.aggregate_repository.update_unique_keys([user]) }
+            .to raise_error(Sequent::Core::EventStore::OptimisticLockingError)
+        end
+
+        it 'fails when an aggregate has events that are not stored' do
+          user = DummyAggregateWithUniqueKeys.new(Sequent.new_uuid, ssn: '789', email: 'c@example.com')
+
+          expect { Sequent.aggregate_repository.update_unique_keys([user]) }
+            .to raise_error(Sequent::Core::AggregateRepository::HasUncommittedEvents)
+        end
+
+        it 'records the committed events as stored' do
+          expect(user_1.stored_sequence_number).to eq(1)
+        end
+      end
+
       it 'can update unique keys without having to store events' do
         user_a = DummyAggregateWithoutEmail.new(user_id_1, ssn: '456')
         user_b = DummyAggregateWithoutEmail.new(user_id_2, ssn: '123')

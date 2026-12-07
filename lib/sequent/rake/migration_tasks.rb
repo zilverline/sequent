@@ -293,12 +293,9 @@ module Sequent
                   attempts += 1
                   Sequent.configuration.aggregate_repository.clear
                   Sequent.configuration.transaction_provider.transaction do
-                    aggregates = Sequent.configuration.aggregate_repository.load_aggregates(aggregate_ids)
-                    Sequent.configuration.event_store.update_unique_keys(
-                      aggregates.map do |aggregate|
-                        aggregate.event_stream.with(aggregate_version: aggregate.sequence_number - 1)
-                      end,
-                    )
+                    repository = Sequent.configuration.aggregate_repository
+                    aggregates = repository.load_aggregates(aggregate_ids)
+                    repository.update_unique_keys(aggregates)
                     count += aggregates.size
                     printf("\rUpdated unique keys for #{count} aggregates.")
                   end
