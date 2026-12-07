@@ -158,6 +158,20 @@ same API behaves differently), `Deprecated:`, `Feature:` and `Bug:`.
   which add it `NOT VALID`: validate it when convenient, see [Event
   store migrations](https://www.sequent.io/docs/upgrade-guide.html#event-store-migrations).
 
+- Breaking: creating an event, command or value object with a Hash
+  with string keys fails with an `ArgumentError` instead of silently
+  ignoring those values. A `HashWithIndifferentAccess` still works.
+  Load parsed JSON with `deserialize_from_json`.
+
+- Breaking: `AttributeSupport::ClassMethods#numeric?` is removed. It was
+  unused.
+
+- Breaking: the rake tasks `sequent:aggregates:update_partition_keys`,
+  `sequent:snapshots:take_snapshots`, `sequent:projectors:replay:replay`
+  and `sequent:projectors:replay:catchup` fail with an `ArgumentError`
+  when a numeric argument is not made of digits, instead of reading
+  `abc` as 0 and `7x` as 7.
+
 - Behaviour: `MessageRouter#match_message` returns a frozen empty set
   when no handler matches the message, instead of allocating a new set
   for every message handler that does not handle a message.
@@ -228,6 +242,9 @@ same API behaves differently), `Deprecated:`, `Feature:` and `Bug:`.
   archive schemas, and the view schema only when `migrations_class` is
   set, which it is not by default. With the defaults `db/structure.sql`
   now includes the view schema, which it never did before.
+
+- Behaviour: `ArrayWithType#to_s` returns `array(<item type>)` instead
+  of Ruby code that creates it.
 
 - Deprecated: `Sequent::Core::Oj` warns, once, and calls
   `Sequent::Core::Json`. Use `Sequent::Core::Json`.
@@ -333,6 +350,9 @@ same API behaves differently), `Deprecated:`, `Feature:` and `Bug:`.
   truncating its times, or `event_serialization_error_handler` to
   report it instead. See [Storing
   events](https://www.sequent.io/docs/concepts/event.html#storing-events).
+
+- Feature: attributes can be typed with anonymous classes and any other
+  type whose `to_s` is not a constant path.
 
 - Bug: `valid_date?` returns `false` for values that are not strings,
   instead of raising a `NoMethodError`.
