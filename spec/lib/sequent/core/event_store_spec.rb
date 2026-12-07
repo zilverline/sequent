@@ -420,6 +420,24 @@ describe Sequent::Core::EventStore do
     end
   end
 
+  describe '#register_types!' do
+    it 'registers the aggregate, command and event types' do
+      stub_const('RegisterTypesAggregate', Class.new(Sequent::Core::AggregateRoot))
+      stub_const('RegisterTypesCommand', Class.new(Sequent::Core::Command))
+      stub_const('RegisterTypesEvent', Class.new(Sequent::Core::Event))
+
+      event_store.register_types!(
+        aggregate_classes: [RegisterTypesAggregate],
+        command_classes: [RegisterTypesCommand],
+        event_classes: [RegisterTypesEvent],
+      )
+
+      expect(Sequent::Internal::AggregateType.where(type: 'RegisterTypesAggregate')).to exist
+      expect(Sequent::Internal::CommandType.where(type: 'RegisterTypesCommand')).to exist
+      expect(Sequent::Internal::EventType.where(type: 'RegisterTypesEvent')).to exist
+    end
+  end
+
   describe '#commit_events' do
     before do
       event_store.commit_events(
