@@ -125,4 +125,20 @@ describe Sequent::Configuration do
       end
     end
   end
+
+  describe '#migrations_class=' do
+    before { described_class.instance_variable_set(:@warned_view_schema_migrations_deprecated, nil) }
+
+    it 'warns once that the view schema migrations are deprecated' do
+      migrations_class = Class.new(Sequent::Migrations::Projectors)
+
+      expect { Sequent.configuration.migrations_class = migrations_class }
+        .to output(/\[DEPRECATED\] the view schema migrations of Sequent 8/).to_stderr
+      expect { Sequent.configuration.migrations_class = migrations_class }.not_to output.to_stderr
+    end
+
+    it 'does not warn when the migrations class is cleared' do
+      expect { Sequent.configuration.migrations_class = nil }.not_to output.to_stderr
+    end
+  end
 end

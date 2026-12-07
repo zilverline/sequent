@@ -288,6 +288,14 @@ same API behaves differently), `Deprecated:`, `Feature:` and `Bug:`.
   `autoset_ignore_attributes=`, which does not warn. Use
   `autoset_ignore_attributes=`.
 
+- Deprecated: the view schema migrations of Sequent 8: the
+  `migrations_class` setting, `Sequent::Migrations::Projectors`,
+  `ViewSchema` and the `sequent:migrate:online` and
+  `sequent:migrate:offline` rake tasks. Setting a `migrations_class`
+  warns, once. They will be removed in Sequent 10; use ActiveRecord
+  migrations and the background replay instead. See
+  [Migrations](https://www.sequent.io/docs/concepts/migrations.html).
+
 - Deprecated: `Sequent::Test::DatabaseHelpers.maintain_test_database_schema`,
   since the view schema is created and replayed by the rake tasks and
   the background replay. It does not warn.

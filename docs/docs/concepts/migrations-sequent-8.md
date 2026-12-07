@@ -3,8 +3,8 @@ title: Migrations (Sequent 8 and earlier)
 ---
 
 This describes the view schema migration mechanism used by Sequent 8
-and earlier, which is now deprecated. See
-[Migrations](/docs/concepts/migrations.html) for the updated process
+and earlier, which is now deprecated and will be removed in Sequent 10.
+See [Migrations](/docs/concepts/migrations.html) for the updated process
 {: .notice--info}
 
 When you want to add or change Projections you need to migrate your view model.

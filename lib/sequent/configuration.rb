@@ -178,7 +178,17 @@ module Sequent
         fail ArgumentError, "#{migrations_class} must extend Sequent::Migrations::Projectors"
       end
 
+      self.class.warn_view_schema_migrations_deprecated if migrations_class.present?
       @migrations_class = migrations_class
+    end
+
+    def self.warn_view_schema_migrations_deprecated
+      return if @warned_view_schema_migrations_deprecated
+
+      @warned_view_schema_migrations_deprecated = true
+      warn '[DEPRECATED] the view schema migrations of Sequent 8 (migrations_class, sequent:migrate:online and ' \
+           'sequent:migrate:offline) will be removed in Sequent 10, see ' \
+           'https://www.sequent.io/docs/concepts/migrations.html'
     end
 
     # @!visibility private
