@@ -123,8 +123,7 @@ replay was prepared, and refuse to continue when they changed. Abort the replay 
 in that case. Changing the replay schema tables after preparing is allowed.
 
 `bundle exec rake sequent:projectors:replay:all` runs `prepare` for all projectors, `replay`,
-`catchup`, `optimize` and `golive`. Rake runs each task once, so `catchup` only runs before
-`optimize`.
+`catchup`, `optimize`, `catchup` again for the events stored while optimizing, and `golive`.
 
 ## Replay hooks
 
