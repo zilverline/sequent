@@ -487,6 +487,45 @@ describe Sequent::Core::EventStore do
 
       expect(event_store.find_aggregate_id_by_unique_key(:email, 'a@example.com')).to be_nil
     end
+
+    it 'fails when events are stored while it waits for the lock on the aggregate' do
+      stored = Queue.new
+      release = Queue.new
+      other = Thread.new do
+        ActiveRecord::Base.connection_pool.with_connection do
+          ActiveRecord::Base.transaction do
+            event_store.commit_events(
+              Sequent::Core::Command.new(aggregate_id:),
+              [
+                [
+                  Sequent::Core::EventStream.new(aggregate_type: 'MyAggregate', aggregate_id:),
+                  [MyEvent.new(aggregate_id:, sequence_number: 2, created_at: Time.parse('2024-02-29T01:10:13Z'))],
+                ],
+              ],
+            )
+            stored << true
+            release.pop
+          end
+        end
+      end
+      stored.pop
+      releaser = Thread.new do
+        ActiveRecord::Base.connection_pool.with_connection do |connection|
+          50.times do
+            break if connection.select_value('SELECT count(*) FROM pg_locks WHERE NOT granted').positive?
+
+            sleep 0.1
+          end
+          release << true
+        end
+      end
+
+      expect { event_store.update_unique_keys([event_stream.with(aggregate_version: 1)]) }
+        .to raise_error(Sequent::Core::EventStore::OptimisticLockingError)
+    ensure
+      release << true
+      [other, releaser].compact.each(&:join)
+    end
   end
 
   describe '#commit_events' do

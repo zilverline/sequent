@@ -305,8 +305,8 @@ module Sequent
         end
       end
 
-      # Fails with an OptimisticLockingError when an event stream has an +aggregate_version+ and the aggregate has
-      # events stored after that version.
+      # Fails with an OptimisticLockingError when an event stream has an +aggregate_version+, the sequence number of
+      # the last event its unique keys were derived from, and the aggregate has later events.
       def update_unique_keys(event_streams)
         fail ArgumentError, 'array of stream records expected' unless event_streams.all?(EventStream)
 
