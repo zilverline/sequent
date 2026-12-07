@@ -540,7 +540,9 @@ module Sequent
 
       def integer_argument(value, name, usage)
         return if value.nil?
-        return Integer(value, 10) if value.to_s.match?(/\A\d+\z/)
+
+        digits = value.to_s
+        return Integer(digits, 10) if digits.match?(/\A\d+\z/)
 
         fail ArgumentError, "#{name} must be a number, got #{value.inspect}. #{usage}"
       end

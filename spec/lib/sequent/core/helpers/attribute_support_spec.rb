@@ -586,6 +586,21 @@ describe Sequent::Core::Helpers::AttributeSupport do
       expect(WithStreet.new(HashWithIndifferentAccess.new('street' => 'x')).street).to eq 'x'
     end
 
+    it 'fails on string keys of a Hash subclass' do
+      hash_class = Class.new(Hash)
+
+      expect { WithStreet.new(hash_class['street' => 'x']) }
+        .to raise_error(ArgumentError, /WithStreet must be given symbol keys, got string keys: street/)
+    end
+
+    it 'accepts a hash that returns the value of a string key for its symbol' do
+      indifferent_hash_class = Class.new(Hash) do
+        def [](key) = super(key.to_s)
+      end
+
+      expect(WithStreet.new(indifferent_hash_class['street' => 'x']).street).to eq 'x'
+    end
+
     it 'fails on string keys instead of ignoring the values' do
       expect { WithStreet.new('street' => 'x') }.to raise_error(
         ArgumentError,

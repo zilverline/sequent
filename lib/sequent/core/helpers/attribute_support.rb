@@ -235,9 +235,10 @@ module Sequent
 
         def check_unexpected_attribute_keys(attrs)
           ensure_known_attributes(attrs)
-          return unless attrs.instance_of?(Hash)
 
-          string_keys = attrs.keys.grep(String)
+          # The setters read symbol keys, so a value under a string key is lost unless the hash, like a
+          # HashWithIndifferentAccess, returns it for the symbol as well.
+          string_keys = attrs.keys.select { |key| key.is_a?(String) && !attrs[key.to_sym].equal?(attrs[key]) }
           return if string_keys.empty?
 
           fail ArgumentError,

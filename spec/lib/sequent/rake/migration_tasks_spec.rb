@@ -19,6 +19,10 @@ describe Sequent::Rake::MigrationTasks do
     expect(integer_argument('007')).to eq 7
   end
 
+  it 'accepts an Integer, as passed by Rake::Task#invoke' do
+    expect(integer_argument(7)).to eq 7
+  end
+
   %w[abc 7x -1 1.5].push('', ' 7').each do |value|
     it "rejects #{value.inspect} naming the argument and the usage" do
       expect { integer_argument(value) }.to raise_error(
