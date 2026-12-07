@@ -58,11 +58,12 @@ version, so the snapshotter starts taking snapshots with the new version.
 `Sequent.activate_current_configuration!` does this as well. Load all aggregate classes before
 running the task.
 
-`bundle exec rake sequent:snapshots:delete_unknown_snapshot_versions`
-(`EventStore#delete_unknown_snapshot_versions`) deletes, for every aggregate, the rows in
-`aggregates_that_need_snapshots` whose version is not the current version of its aggregate type
-(version 1 for a type without one), and with them the snapshots of those versions. Versions newer
-than the current one are deleted too.
+`bundle exec rake sequent:snapshots:delete_outdated_snapshot_versions`
+(`EventStore#delete_outdated_snapshot_versions`) deletes, for every aggregate, the rows in
+`aggregates_that_need_snapshots` whose version is lower than the current version of its aggregate
+type (version 1 for a type without one), and with them the snapshots of those versions. Versions
+newer than the current one are kept, since a deployment running newer code may still use them, so
+run it once the old version of your application no longer runs.
 
 ## Deleting snapshots
 
