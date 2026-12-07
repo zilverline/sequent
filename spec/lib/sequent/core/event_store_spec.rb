@@ -1593,6 +1593,17 @@ describe Sequent::Core::EventStore do
       expect(progress).to eq(total_events)
       expect(progress_reported_count).to eq((total_events / 2.0).ceil)
     end
+
+    it 'reports the aggregate ids of the replayed events, also when the cursor only selects the event' do
+      ids = []
+      event_store.replay_events_from_cursor(
+        get_events: get_events,
+        block_size: 2,
+        on_progress: ->(_, _, ids_replayed) { ids.concat(ids_replayed) },
+      )
+
+      expect(ids).to eq([aggregate_id] * 5)
+    end
   end
 
   class ReplayCounter < Sequent::Core::Projector

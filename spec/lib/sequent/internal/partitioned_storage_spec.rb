@@ -46,6 +46,12 @@ module Sequent
         expect(command.partitioned_events).to eq(events)
       end
 
+      it 'loads the aggregate of an event loaded on its own' do
+        event = PartitionedEvent.find_by!(aggregate_id:)
+
+        expect(event.partitioned_aggregate).to have_attributes(aggregate_id:, events_partition_key:)
+      end
+
       context 'changed partition key' do
         let(:updated_events_partition_key) { 'new-key' }
 

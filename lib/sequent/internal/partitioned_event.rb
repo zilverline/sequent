@@ -15,8 +15,8 @@ module Sequent
                  foreign_key: :command_id
       belongs_to :partitioned_aggregate,
                  inverse_of: :partitioned_events,
-                 primary_key: %w[partition_key aggregate_id],
-                 foreign_key: %w[events_partition_key aggregate_id]
+                 primary_key: %i[events_partition_key aggregate_id],
+                 foreign_key: %i[partition_key aggregate_id]
     end
   end
 end
