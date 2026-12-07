@@ -303,7 +303,7 @@ describe Sequent::Core::EventStore do
         event_store.mark_aggregate_for_snapshotting(aggregate_id, snapshot_version: 42)
 
         MyAggregate.enable_snapshots version: 42
-        event_store.delete_unknown_snapshot_versions
+        event_store.delete_outdated_snapshot_versions
 
         expect(stored_type_ids.keys).to contain_exactly([other_aggregate_id, 1], [aggregate_id, 42])
       end
@@ -340,12 +340,28 @@ describe Sequent::Core::EventStore do
         event_store.store_snapshots([snapshot_v1, snapshot_v2])
 
         MyAggregate.enable_snapshots version: 2
-        expect { subject.delete_unknown_snapshot_versions }.to change(SnapshotRecord, :count).by(-1)
+        expect { subject.delete_outdated_snapshot_versions }.to change(SnapshotRecord, :count).by(-1)
 
         expect(SnapshotRecord.find_by(aggregate_id:)).to have_attributes(snapshot_version: 2)
 
         MyAggregate.enable_snapshots version: 3
-        expect { subject.delete_unknown_snapshot_versions }.to change(SnapshotRecord, :count).by(-1)
+        expect { subject.delete_outdated_snapshot_versions }.to change(SnapshotRecord, :count).by(-1)
+      end
+
+      it 'keeps higher snapshot versions, which newer code may still use' do
+        event_store.store_snapshots([snapshot_v1, snapshot_v2])
+
+        MyAggregate.enable_snapshots version: 1
+        expect { subject.delete_outdated_snapshot_versions }.not_to change(SnapshotRecord, :count)
+      end
+
+      it 'deletes the lower snapshot versions under the deprecated name, with a warning' do
+        event_store.store_snapshots([snapshot_v1, snapshot_v2])
+
+        MyAggregate.enable_snapshots version: 2
+        expect { subject.delete_unknown_snapshot_versions }
+          .to change(SnapshotRecord, :count).by(-1)
+          .and output(/\[DEPRECATED\] use `delete_outdated_snapshot_versions`/).to_stderr
       end
 
       it 'loads the event stream using the correct snapshot version' do

@@ -21,7 +21,7 @@ same API behaves differently), `Deprecated:`, `Feature:` and `Bug:`.
 
 - Requirement: `aggregates_that_need_snapshots` stores the
   `aggregate_type_id` of its aggregate, so `register_snapshot_versions!`
-  and `delete_unknown_snapshot_versions` no longer read the `aggregates`
+  and `delete_outdated_snapshot_versions` no longer read the `aggregates`
   table. Requires running the Sequent migrations. The migration locks
   `aggregates_that_need_snapshots` while it fills the column: on a big
   event store run it during downtime or split it, see [Event store
