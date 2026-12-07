@@ -59,6 +59,46 @@ The third parameter, the load_until parameter, is also optional and only availab
 for the load_aggregate_for_snapshotting method. If given it will
 load the AggregateRoot up until that moment in time.
 
+The AggregateRepository calls `invariants!` on each AggregateRoot it loads from the event store,
+see [Checking invariants](aggregate-root.html#checking-invariants).
+
+`find_aggregate` loads an AggregateRoot like `load_aggregate`, but returns `nil` when it does not
+exist:
+
+```ruby
+Sequent.aggregate_repository.find_aggregate('23456', Invoice)
+```
+
+## Finding aggregates by unique key
+
+An AggregateRoot can declare unique keys with `unique_key` (see [Modelling the
+domain](/docs/modelling-the-domain.html)). `find_aggregate_by_unique_key` loads the AggregateRoot
+with a key in a scope, or returns `nil`:
+
+```ruby
+Sequent.aggregate_repository.find_aggregate_by_unique_key(:author_email, {email: 'ben@sequent.io'}, Author)
+```
+
+`find_aggregates_by_unique_key_containing(scope, partial_key, clazz = nil)` loads every
+AggregateRoot whose unique key in `scope` contains `partial_key`, using PostgreSQL's jsonb `@>`
+operator: a key `{employee_id: 'e1', period: '2024-01'}` is found by `{employee_id: 'e1'}`. An
+optional block receives each matching key, parsed from JSON with symbolized names, and decides
+which AggregateRoots are loaded, for conditions a containment check cannot express:
+
+```ruby
+Sequent.aggregate_repository.find_aggregates_by_unique_key_containing(:employee_period, {employee_id: 'e1'}) do |key|
+  key[:period] <= '2024-06'
+end
+```
+
+It returns the AggregateRoots in no particular order, or an empty array when none match. A GIN
+index on the scope and key of the `aggregate_unique_keys` table makes the lookup efficient.
+
+Both methods match the AggregateRoots already in the repository on their current unique keys. So
+an AggregateRoot that is added but not yet committed is found, and one whose key changed since it
+was loaded is only found by its new key. When `clazz` is given and an AggregateRoot found is of
+another type, a `TypeError` is raised.
+
 ## Check if AggregateRoots exists
 
 ```ruby
@@ -70,6 +110,10 @@ Sequent.aggregate_repository.ensure_exists(aggregate_id, clazz)
 Sequent.aggregate_repository.contains_aggregate?(aggregate_id)
 
 ```
+
+`contains_aggregate?` is also true for an AggregateRoot that is added to the repository but not yet
+committed. The event store's `stream_exists?` and `events_exists?` are only true when the stream
+has events.
 
 ## Advanced usage outside the CommandService transaction
 

@@ -17,8 +17,6 @@ mind this chapter is divided into 3 sections:
 As a bare minimum you need:
 
 ```ruby
-require './db/migrations'
-
 Sequent.configure do |config|
   # sequent >= 6.0.2
   config.enable_autoregistration = true
@@ -38,8 +36,8 @@ Sequent.configure do |config|
 end
 ```
 
-The `migrations_class` is the class used to define your Migrations. See the [Migrations](migrations.html) chapter for an
-in-depth explanation.
+The `migrations_class` is `nil` by default: the view schema is changed using ActiveRecord migrations and projectors
+are replayed in the background. See the [Migrations](migrations.html) chapter for an in-depth explanation.
 
 ### Autoregistration
 Sequent 6.0.2 introduced autoregistration of `command_handlers` and `event_handlers` via
@@ -108,15 +106,34 @@ This should be adjusted to the capacity of your server running the Migration.
 
 The ruby Logger used by Sequent.
 
+## Database connection
+
+Sequent uses the database connection of ActiveRecord and does not connect to the database
+itself. Rails connects for you, and with Sinatra the `sinatra-activerecord` gem can. Otherwise
+connect when your application starts, for instance:
+
+```ruby
+ActiveRecord::Base.configurations = YAML.load_file(
+  'db/database.yml',
+  aliases: true,
+)
+ActiveRecord::Base.establish_connection(Sequent.env&.to_sym)
+```
+
+`Sequent::Support::Database.establish_connection` and `connect!` pass the environment to
+`ActiveRecord::Base.establish_connection` as well.
+
 ## Complete configuration
 
 For the latest configuration possibilities please check the `Sequent::Configuration` implementation.
 
 | Option                                  | Meaning                                                                                                                       | Default Value                                                      |
 |-----------------------------------------|-------------------------------------------------------------------------------------------------------------------------------|--------------------------------------------------------------------|
-| migrations_class                        | The [class](#minimum-configuration) containing the migrations                                                                 | `'Migrations'`                                                     |
+| migrations_class                        | The class containing the [Sequent 8 view schema migrations](migrations-sequent-8.html), if any. Set it to the class, not its name (`migrations_class_name=` is deprecated) | `nil`                                                              |
 | command_handlers                        | The list of [CommandHandlers](command-handler.html)                                                                           | `[]`                                                               |
 | event_handlers                          | The list of [Projectors](projector.html) and [Workflows](workflow.html)                                                       | `[]`                                                               |
+| aggregate_observers                     | The list of [AggregateObservers](aggregate-observer.html)                                                                    | `[]`                                                               |
+| aggregate_snapshot_versions             | A proc that takes an aggregate class and returns the [snapshot version](snapshotting.html#versioned-snapshots) of it and of each of its descendants that take snapshots | `Sequent::Core::AggregateRoots.snapshot_version_by_type(clazz)` |
 | aggregate_repository                    | The [AggregateRepository](aggregate-repository.html)                                                                          | `Sequent::Core::AggregateRepository.new`                           |
 | aggregate_invariant_violation_handler   | A lambda receiving the aggregate, the exception raised by its [invariants!](aggregate-root.html#checking-invariants) and `:load` or `:commit` | Raises a `Sequent::Core::AggregateInvariantViolationError`          |
 | command_filters                         | The list of [CommandFilters](#commandfilters)                                                                                 | `[]`                                                               |
@@ -129,6 +146,12 @@ For the latest configuration possibilities please check the `Sequent::Configurat
 | event_store                             | The [EventStore](event_store.html)                                                                                            | `Sequent::Core::EventStore.new`                                    |
 | event_store_schema_name                 | The name of the db schema in which the [EventStore](event_store.html) is installed                                            | `'sequent_schema'`                                                 |
 | migration_sql_files_directory           | The location of the sql files for [Migrations](migrations.html)                                                               | `'db/tables'`                                                      |
+| replay_group_target_size                | The approximate number of events replayed per group in a [replay](migrations.html)                                            | `250_000`                                                          |
+| replay_schema_name                      | The schema in which projectors are [replayed](migrations.html)                                                                | `'replay_schema'`                                                  |
+| archive_schema_name                     | The schema to which a [replay](migrations.html) moves the tables it replaces                                                  | `'archive_schema'`                                                 |
+| projectors_replayer_after_prepare_hook  | Called without arguments at the end of [preparing a replay](migrations.html#replay-hooks)                                     | `nil`                                                              |
+| projectors_replayer_after_activate_hook | Called without arguments when [going live](migrations.html#replay-hooks), after the tables are replaced                       | `nil`                                                              |
+| projectors_replayer_total_lock_timeout  | How long [going live](migrations.html#replay-hooks) keeps trying to take its locks                                            | `10.seconds`                                                       |
 | number_of_replay_processes              | The [number of process](#number_of_replay_processes) used while offline migration                                             | `4`                                                                |
 | offline_replay_persistor_class          | The class used to persist the `Projector`s during the offline migration part.                                                 | `Sequent::Core::Persistors::ActiveRecordPersistor`                 |
 | online_replay_persistor_class           | The class used to persist the `Projector`s.                                                                                   | `Sequent::Core::Persistors::ActiveRecordPersistor`                 |

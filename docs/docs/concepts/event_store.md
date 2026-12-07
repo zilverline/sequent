@@ -14,6 +14,22 @@ the [tables](#tables-in-the-eventstore) either:
 2. via the ActiveRecord class: `Sequent::Core::EventRecord` or
 3. via the class you specified in your Sequent configuration by overriding `event_record_class`
 
+## Storing and loading events
+
+Storing events locks the row of each aggregate in the `aggregates` table. A concurrent writer to
+the same aggregate gets a `Sequent::Core::EventStore::OptimisticLockingError` instead of a
+deadlock.
+
+The `load_events` function looks up the events partition key of an aggregate first, and then
+queries the events with that key as a parameter, so a custom plan can prune the events partitions
+while planning. It is `STABLE`, which runs both queries against the same snapshot. It returns the
+snapshot and the events after it from separate statements, so the events come straight from the
+index in sequence number order. `load_event` loads an event by partition key the same way. The
+other read-only functions (`load_latest_snapshot`, `aggregates_that_need_snapshots`,
+`enrich_event_json` and `enrich_command_json`) are `STABLE` too, and the two `enrich_*` functions
+are `PARALLEL SAFE`, so queries over the `event_records` and `command_records` views can use
+parallel workers.
+
 ## Tables in the EventStore
 
 The initial EventStore in Sequent consists of a PostgreSQL schema containing three tables:

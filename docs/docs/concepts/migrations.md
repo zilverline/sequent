@@ -122,6 +122,125 @@ column, is not in the replayed tables and would be lost when they replace the vi
 replay was prepared, and refuse to continue when they changed. Abort the replay and prepare it again
 in that case. Changing the replay schema tables after preparing is allowed.
 
+`bundle exec rake sequent:projectors:replay:all` runs `prepare` for all projectors, `replay`,
+`catchup`, `optimize` and `golive`. Rake runs each task once, so `catchup` only runs before
+`optimize`.
+
+## Replay hooks
+
+Three configuration options change how a replay is prepared and goes live:
+
+- `projectors_replayer_after_prepare_hook` is called without arguments at the end of `prepare`,
+  after the tables are created in the replay schema and the indexes that are not needed while
+  replaying are dropped.
+- `projectors_replayer_after_activate_hook` is called without arguments during `golive`, after the
+  replayed tables are moved to the view schema and the old tables to the archive schema, in the
+  same transaction. After the hook, `golive` fails when a database object outside the managed
+  tables, such as a view, still depends on an archived table. Use this hook to recreate such
+  objects on the replayed tables.
+- `projectors_replayer_total_lock_timeout` (default 10 seconds) is how long `golive` and the
+  changes to the projector states keep trying to take their locks. Each attempt waits at most 0.1
+  seconds, so these do not block a running system that holds a lock for a long time.
+
+## Views, statistics and publications
+
+A projector can manage a view instead of a table, for instance to rename a column while staying
+compatible with both the old and the new version of a projector. A replay then also copies, and
+moves when going live, the view schema tables that the view selects from.
+
+The extended statistics objects (`CREATE STATISTICS`) of the managed tables are kept. They are
+copied to the replay schema when preparing, so `ANALYZE` in `optimize` fills them, and moved along
+with their tables when going live. Preparing and going live fail when a statistics object on a
+managed table lives outside the view schema. Drop it and recreate it in the view schema before
+preparing the replay, or after going live.
+
+Going live fails when a publication lists a managed table by name (`CREATE PUBLICATION ... FOR
+TABLE`). The publication would keep the archived table and stop publishing the replayed one.
+Remove the table from the publication before going live, and resynchronize the subscribers
+afterwards. Publications `FOR ALL TABLES` or `FOR TABLES IN SCHEMA` include the replayed tables by
+themselves.
+
+## Projector states
+
+Sequent keeps the state of each projector in the `projector_states` table: the version that is
+active, the version that is replaying and the version that is activating. `bundle exec rake
+sequent:projectors:status` shows them. Preparing a replay marks its projectors as replaying, and
+going live marks them as active.
+
+The version of a projector is set in the projector, and defaults to the version of the
+`migrations_class`, or 1 when there is none:
+
+```ruby
+class PostProjector < Sequent::Projector
+  self.version = 2
+end
+```
+
+The default `EventPublisher` publishes events to every registered projector, whatever its state.
+To publish events only to active projectors, configure the `ActiveProjectorsEventPublisher`:
+
+```ruby
+Sequent.configure do |config|
+  config.event_publisher = Sequent::Core::ActiveProjectorsEventPublisher.new
+end
+```
+
+It publishes the events in a transaction, and only to the projectors that are active with the
+version of the running code. Workflows and other event handlers get every event. A projector
+without an active version, like a new projector that is being replayed, does not get events.
+Publishing an event fails:
+
+- with an `UnknownActiveProjectorError` when a projector is active or activating that is not
+  registered in the configuration of the running code,
+- with a `ProjectorIsActivatingError` while a registered projector is activating,
+- with a `DifferentProjectorVersionIsActiveError` when another version of a registered projector is
+  active.
+
+Replaying does not use the event publisher, so it does not check the projector states.
+
+This supports deployments without downtime (rolling upgrades). The new version of your application
+can be deployed while the old version still runs and processes events. Replay the new and changed
+projectors in the background. When the replay goes live, the old code can no longer publish events,
+since it does not know the new projectors or has another version of the changed ones, and the new
+code starts publishing them. This is the moment to send all traffic to the new version. Until then,
+new code that changed the version of an active projector cannot publish events.
+
+With a `migrations_class` ([Sequent 8 migrations](migrations-sequent-8.html)),
+`bundle exec rake sequent:migrate:offline` activates the projectors: it calls
+`Sequent.activate_current_configuration!`, which marks all registered projectors active with
+their current version. `Sequent.activate_current_configuration!` also registers the types and the
+[snapshot versions](snapshotting.html#versioned-snapshots) in the event store. Without a
+`migrations_class` it only does the latter.
+
+`bundle exec rake sequent:projectors:deactivate[Projector,...]` stops projectors from processing
+events, and `bundle exec rake sequent:projectors:deactivate_unknown_projectors` does so for the
+projectors that are not registered in the configuration. Their tables stay, but are no longer
+updated. A deactivated projector is only activated again by replaying it and going live.
+
+## Moving events to a new partition
+
+An aggregate chooses the partition of its events with `events_partition_key` (see the [upgrade
+guide](/docs/upgrade-guide.html#upgrade-to-sequent-8x-from-older-versions)). When the key of an
+existing aggregate changes, storing its events records the change in the `partition_key_changes`
+table. Its events, including the new ones, stay in the old partition until the change is applied.
+Apply the changes by scheduling:
+
+```sh
+$ bundle exec rake sequent:aggregates:update_partition_keys[1000]
+```
+
+Each run applies at most `limit` changes, each in its own transaction, so choose a limit that suits
+the number of events of your aggregates. Aggregates that another transaction has locked, for
+instance because it is storing events for them, are skipped instead of waited for.
+
+Events must not move while a replay reads them. While a replay or catchup runs, the task logs an
+error and stops without applying changes. With a `migrations_class` the same holds while a Sequent
+8 view schema migration runs. `Sequent::Internal::PartitionKeyChange.update_aggregate_partition_keys`
+does this by locking the replay states in `ROW EXCLUSIVE` mode and raising a
+`Sequent::Migrations::ConcurrentMigration` when `Sequent::Migrations::ReplayState.replaying` finds
+a replay. An application that moves partition keys itself should take the same lock and check
+`ReplayState.replaying` in the same transaction.
+
 ## Handling errors
 
 If the replay process fails at any point you can use:
