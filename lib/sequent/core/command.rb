@@ -4,6 +4,7 @@ require_relative 'helpers/copyable'
 require_relative 'helpers/attribute_support'
 require_relative 'helpers/equal_support'
 require_relative 'helpers/param_support'
+require_relative 'helpers/string_support'
 
 module Sequent
   module Core
@@ -24,6 +25,7 @@ module Sequent
       include ActiveModel::Validations
       include ActiveModel::Validations::Callbacks
       include Sequent::Core::Helpers::TypeConversionSupport
+      include Sequent::Core::Helpers::StringSupport
       extend ActiveSupport::DescendantsTracker
 
       attrs created_at: Time
