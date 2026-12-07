@@ -56,8 +56,6 @@ describe 'dry run' do
     end
 
     before :each do
-      allow(Sequent::Core::Workflow).to receive(:descendants).and_return([workflow])
-      allow(Sequent::Core::Projector).to receive(:descendants).and_return([projector, projector_2])
       # stub for current_event_store declaration in DryRun.these_commands method
       allow(Sequent.configuration)
         .to receive(:event_store)
@@ -71,6 +69,7 @@ describe 'dry run' do
         config.command_handlers = [
           command_handler.new,
         ]
+        config.event_handlers = [workflow, projector, projector_2].map(&:new)
       end
     end
 
@@ -94,6 +93,18 @@ describe 'dry run' do
       expect(result.tree[create_test_aggregate][1].event).to be_a(Sequent::Fixtures::TestAggregatePinged)
       expect(result.tree[create_test_aggregate][1].projectors).to eq([projector])
       expect(result.tree[create_test_aggregate][1].workflows).to be_empty
+    end
+
+    it 'records only the configured event handlers' do
+      Class.new(Sequent::Projector) do
+        manages_no_tables
+
+        on(Sequent::Fixtures::TestAggregateCreated) {}
+      end
+
+      result = Sequent.dry_run(create_test_aggregate)
+
+      expect(result.tree[create_test_aggregate][0].projectors).to eq([projector, projector_2])
     end
 
     context 'multiple commands' do

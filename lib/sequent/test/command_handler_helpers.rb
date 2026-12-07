@@ -268,7 +268,7 @@ module Sequent
       def aggregate_type_for_event(event)
         @helpers_event_to_aggregate_type ||= ThreadSafe::Cache.new
         @helpers_event_to_aggregate_type.fetch_or_store(event.class) do |klass|
-          Sequent::Core::AggregateRoot.descendants.find { |x| x.message_mapping.key?(klass) }
+          Sequent::Core::AggregateRoot.descendants.find { |x| x.name && x.message_mapping.key?(klass) }
         end
       end
     end

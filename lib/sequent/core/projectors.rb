@@ -13,8 +13,9 @@ module Sequent
       class << self
         PROJECTOR_STATES_KEY = :"#{self}.projector_states"
 
+        # Anonymous classes are left out: a projector state is keyed by the name of its class.
         def projectors
-          Sequent::Projector.descendants
+          Sequent::Projector.descendants.select(&:name)
         end
 
         def all
