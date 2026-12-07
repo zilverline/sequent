@@ -12,6 +12,9 @@ require_relative 'migration_files'
 module Sequent
   module Rake
     class MigrationTasks < ::Rake::TaskLib
+      REPLAY_USAGE = 'usage rake sequent:projectors:replay:<replay|catchup>' \
+                     '[replay_group_target_size,number_of_replay_processes]'
+
       include ::Rake::DSL
       include ActiveRecord::Tasks
 
@@ -309,12 +312,9 @@ module Sequent
               migration is running!
             EOS
             task :update_partition_keys, %i[limit] => :connect do |_t, args|
-              limit = args['limit']&.to_i
-
-              unless limit
-                fail ArgumentError,
-                     'usage rake sequent:aggregates:update_partition_keys[limit]'
-              end
+              usage = 'usage rake sequent:aggregates:update_partition_keys[limit]'
+              limit = integer_argument(args['limit'], 'limit', usage)
+              fail ArgumentError, usage unless limit
 
               total_count = Sequent::Internal::PartitionKeyChange.count
               Sequent.logger.info "Applying #{total_count} partition key changes (limited to #{limit})"
@@ -322,8 +322,8 @@ module Sequent
               begin
                 applied_count = Sequent::Internal::PartitionKeyChange.update_aggregate_partition_keys(limit:)
                 Sequent.logger.info "Applied #{applied_count} out of #{total_count} partition key changes"
-              rescue Sequent::Migrations::ConcurrentMigration
-                Sequent.logger.error 'View schema migration is active so not updating partition keys'
+              rescue Sequent::Migrations::ConcurrentMigration => e
+                Sequent.logger.error "Not updating partition keys: #{e.message}"
               end
             end
           end
@@ -340,12 +340,9 @@ module Sequent
               Takes up-to `limit` snapshots, starting with the highest priority aggregates (based on snapshot outdated time and number of events)
             EOS
             task :take_snapshots, %i[limit] => :connect do |_t, args|
-              limit = args['limit']&.to_i
-
-              unless limit
-                fail ArgumentError,
-                     'usage rake sequent:snapshots:take_snapshots[limit]'
-              end
+              usage = 'usage rake sequent:snapshots:take_snapshots[limit]'
+              limit = integer_argument(args['limit'], 'limit', usage)
+              fail ArgumentError, usage unless limit
 
               aggregates = Sequent.configuration.event_store.select_aggregates_for_snapshotting(limit:)
 
@@ -474,9 +471,9 @@ module Sequent
               EOS
               task :replay,
                    %i[replay_group_target_size number_of_replay_processes] => :connect do |_t, args|
-                     replay_group_target_size = args[:replay_group_target_size]&.to_i ||
+                     replay_group_target_size = replay_argument(args, :replay_group_target_size) ||
                                                 Sequent.configuration.replay_group_target_size
-                     number_of_replay_processes = args[:number_of_replay_processes]&.to_i ||
+                     number_of_replay_processes = replay_argument(args, :number_of_replay_processes) ||
                                                   Sequent.configuration.number_of_replay_processes
 
                      replayer = Sequent::Migrations::ProjectorsReplayer.resume_from_database
@@ -492,9 +489,9 @@ module Sequent
               EOS
               task :catchup,
                    %i[replay_group_target_size number_of_replay_processes] => :connect do |_t, args|
-                     replay_group_target_size = args[:replay_group_target_size]&.to_i ||
-                                                Sequent.configuration.replay_group_target_size&.to_i
-                     number_of_replay_processes = args[:number_of_replay_processes]&.to_i ||
+                     replay_group_target_size = replay_argument(args, :replay_group_target_size) ||
+                                                Sequent.configuration.replay_group_target_size
+                     number_of_replay_processes = replay_argument(args, :number_of_replay_processes) ||
                                                   Sequent.configuration.number_of_replay_processes
 
                      replayer = Sequent::Migrations::ProjectorsReplayer.resume_from_database
@@ -536,6 +533,17 @@ module Sequent
       end
 
       private
+
+      def replay_argument(args, name)
+        integer_argument(args[name], name, REPLAY_USAGE)
+      end
+
+      def integer_argument(value, name, usage)
+        return if value.nil?
+        return Integer(value, 10) if value.to_s.match?(/\A\d+\z/)
+
+        fail ArgumentError, "#{name} must be a number, got #{value.inspect}. #{usage}"
+      end
 
       # rubocop:disable-next Naming/MemoizedInstanceVariableName
       def ensure_sequent_env_set!
