@@ -107,8 +107,10 @@ which key could not be claimed and by whom:
 
 - `aggregate_type` and `aggregate_id`: the AggregateRoot that could not claim the key.
 - `scope` and `key`: the key, with symbolized names, as `unique_key` declares it.
-- `existing_aggregate_id`: the AggregateRoot that holds the key, or `nil` when it gave the key up
-  again before the error was raised.
+- `existing_aggregate_id`: the AggregateRoot that holds the key. It is `nil` when the holder
+  committed a change that removed the key while the commit was being stored: the key was still taken
+  when the commit tried to claim it, and no longer by the time Sequent looked up its holder. Retrying
+  the command can then succeed.
 
 A key that moves from one AggregateRoot to another stored in the same commit is not a conflict.
 
