@@ -4,11 +4,10 @@ module Sequent
   module Util
     module Timer
       def time(msg)
-        start = Time.now
+        start = Process.clock_gettime(Process::CLOCK_MONOTONIC)
         yield
       ensure
-        stop = Time.now
-        seconds = stop - start
+        seconds = Process.clock_gettime(Process::CLOCK_MONOTONIC) - start
         Sequent.logger.debug("#{msg} in #{seconds} seconds") if seconds > 1 && Sequent.logger.debug?
       end
     end
