@@ -23,6 +23,18 @@ describe Sequent::Core::EventStore do
   let(:event_store) { Sequent.configuration.event_store }
   let(:aggregate_id) { Sequent.new_uuid }
 
+  def commit_with_unique_keys(aggregate_id, unique_keys)
+    event_store.commit_events(
+      Sequent::Core::Command.new(aggregate_id:),
+      [
+        [
+          Sequent::Core::EventStream.new(aggregate_type: 'MyAggregate', aggregate_id:, unique_keys:),
+          [MyEvent.new(aggregate_id:, sequence_number: 1)],
+        ],
+      ],
+    )
+  end
+
   context '.configure' do
     it 'can be configured using a ActiveRecord class' do
       Sequent.configuration.stream_record_class = :foo
@@ -526,6 +538,77 @@ describe Sequent::Core::EventStore do
       release << true
       [other, releaser].compact.each(&:join)
     end
+
+    context 'with a key held by another aggregate' do
+      let(:other_aggregate_id) { Sequent.new_uuid }
+
+      before { commit_with_unique_keys(other_aggregate_id, {email: 'a@example.com'}) }
+
+      it 'fails and names the aggregate that holds the key' do
+        expect { event_store.update_unique_keys([event_stream]) }.to raise_error(
+          an_instance_of(Sequent::Core::AggregateKeyNotUniqueError).and(
+            having_attributes(
+              message: "duplicate unique key value for aggregate MyAggregate #{aggregate_id}",
+              aggregate_type: 'MyAggregate',
+              aggregate_id:,
+              scope: :email,
+              key: 'a@example.com',
+              existing_aggregate_id: other_aggregate_id,
+            ),
+          ),
+        )
+      end
+
+      it 'stores the key when the other aggregate gives it up in the same call' do
+        other_stream = Sequent::Core::EventStream.new(
+          aggregate_type: 'MyAggregate',
+          aggregate_id: other_aggregate_id,
+          unique_keys: {email: 'b@example.com'},
+        )
+
+        event_store.update_unique_keys([event_stream, other_stream])
+
+        expect(event_store.find_aggregate_id_by_unique_key(:email, 'a@example.com')).to eq(aggregate_id)
+        expect(event_store.find_aggregate_id_by_unique_key(:email, 'b@example.com')).to eq(other_aggregate_id)
+      end
+
+      it 'swaps keys between aggregates in the same call' do
+        event_store.update_unique_keys([event_stream.with(unique_keys: {email: 'b@example.com'})])
+        other_stream = Sequent::Core::EventStream.new(
+          aggregate_type: 'MyAggregate',
+          aggregate_id: other_aggregate_id,
+          unique_keys: {email: 'b@example.com'},
+        )
+
+        event_store.update_unique_keys([event_stream, other_stream])
+
+        expect(event_store.find_aggregate_id_by_unique_key(:email, 'a@example.com')).to eq(aggregate_id)
+        expect(event_store.find_aggregate_id_by_unique_key(:email, 'b@example.com')).to eq(other_aggregate_id)
+      end
+    end
+
+    it 'fails when the aggregate does not exist' do
+      expect { event_store.update_unique_keys([event_stream.with(aggregate_id: Sequent.new_uuid)]) }
+        .to raise_error(ActiveRecord::InvalidForeignKey, /update_unique_keys: aggregate .* does not exist/)
+    end
+
+    it 'replaces a changed key' do
+      event_store.update_unique_keys([event_stream])
+      event_store.update_unique_keys([event_stream.with(unique_keys: {email: 'b@example.com'})])
+
+      expect(event_store.find_aggregate_id_by_unique_key(:email, 'a@example.com')).to be_nil
+      expect(event_store.find_aggregate_id_by_unique_key(:email, 'b@example.com')).to eq(aggregate_id)
+    end
+
+    it 'does not rewrite an unchanged key' do
+      stored_row_version = -> { Sequent::Core::AggregateUniqueKey.where(aggregate_id:).pick(Arel.sql('xmin::text')) }
+      event_store.update_unique_keys([event_stream])
+      row_version = stored_row_version.call
+
+      event_store.update_unique_keys([event_stream])
+
+      expect(stored_row_version.call).to eq(row_version)
+    end
   end
 
   describe '#commit_events' do
@@ -576,6 +659,31 @@ describe Sequent::Core::EventStore do
       json = Sequent::Core::Json.strict_load(row['event_json'])
       expect(json['aggregate_id']).to eq(aggregate_id)
       expect(json['sequence_number']).to eq(1)
+    end
+
+    it 'fails with AggregateKeyNotUniqueError when another aggregate holds a unique key' do
+      holder_id = Sequent.new_uuid
+      claimant_id = Sequent.new_uuid
+      commit_with_unique_keys(holder_id, {email: 'a@example.com'})
+
+      expect { commit_with_unique_keys(claimant_id, {email: 'a@example.com'}) }.to raise_error(
+        an_instance_of(Sequent::Core::AggregateKeyNotUniqueError)
+          .and(having_attributes(aggregate_id: claimant_id, existing_aggregate_id: holder_id)),
+      )
+      expect(event_store.load_events(claimant_id)).to be_nil
+    end
+
+    it 'stores events with unique keys without starting a subtransaction' do
+      subtransactions = ActiveRecord::Base.transaction do
+        3.times { commit_with_unique_keys(Sequent.new_uuid, {email: Sequent.new_uuid}) }
+        ActiveRecord::Base.connection.select_value(<<~SQL)
+          SELECT s.subxact_count
+            FROM pg_stat_get_backend_idset() AS b (id), pg_stat_get_backend_subxact(b.id) AS s
+           WHERE pg_stat_get_backend_pid(b.id) = pg_backend_pid()
+        SQL
+      end
+
+      expect(subtransactions).to eq(0)
     end
 
     it 'fails with OptimisticLockingError when RecordNotUnique' do

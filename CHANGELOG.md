@@ -301,6 +301,16 @@ same API behaves differently), `Deprecated:`, `Feature:` and `Bug:`.
 - Behaviour: `ArrayWithType#to_s` returns `array(<item type>)` instead
   of Ruby code that creates it.
 
+- Behaviour: storing events no longer starts a subtransaction to report
+  a unique key held by another aggregate. A transaction that stored
+  events more than 64 times overflowed PostgreSQL's subtransaction
+  cache, which slows down every other session. The
+  `AggregateKeyNotUniqueError` has new readers `scope`, `key` and
+  `existing_aggregate_id`, the aggregate that holds the key, and is
+  built from the fields of the database error instead of parsed from
+  its message, so `AggregateKeyNotUniqueError.unique_key_error_message?`
+  is removed. Requires running the Sequent migrations.
+
 - Deprecated: `Sequent::Core::Oj` warns, once, and calls
   `Sequent::Core::Json`. Use `Sequent::Core::Json`.
 

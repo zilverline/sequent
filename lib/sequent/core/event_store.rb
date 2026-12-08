@@ -11,23 +11,32 @@ require_relative 'snapshot_store'
 module Sequent
   module Core
     class AggregateKeyNotUniqueError < RuntimeError
-      attr_reader :aggregate_type, :aggregate_id
+      # The aggregate that could not claim the key +key+ in +scope+, and the aggregate that holds it.
+      attr_reader :aggregate_type, :aggregate_id, :scope, :key, :existing_aggregate_id
 
-      def self.unique_key_error_message?(message)
-        message =~ /duplicate unique key value for aggregate/
+      # Returns nil when +error+ is not the conflict raised by update_unique_keys.
+      def self.from_record_not_unique(error)
+        result = error.cause.result if error.cause.respond_to?(:result)
+        return unless result&.error_field(PG::Result::PG_DIAG_TABLE_NAME) == 'aggregate_unique_keys'
+
+        detail = ::JSON.parse(result.error_field(PG::Result::PG_DIAG_MESSAGE_DETAIL), symbolize_names: true)
+        new(
+          result.error_field(PG::Result::PG_DIAG_MESSAGE_PRIMARY),
+          aggregate_type: detail[:aggregate_type],
+          aggregate_id: detail[:aggregate_id],
+          scope: detail[:scope].to_sym,
+          key: detail[:key],
+          existing_aggregate_id: detail[:existing_aggregate_id],
+        )
       end
 
-      def initialize(message)
-        super
-
-        match = message.match(
-          # rubocop:disable-next Layout/LineLength
-          /aggregate (\p{Upper}\p{Alnum}*(?:::\p{Upper}\p{Alnum}*)*) (\p{XDigit}{8}-\p{XDigit}{4}-\p{XDigit}{4}-\p{XDigit}{4}-\p{XDigit}{12})/,
-        )
-        if match
-          @aggregate_type = match[1]
-          @aggregate_id = match[2]
-        end
+      def initialize(message, aggregate_type: nil, aggregate_id: nil, scope: nil, key: nil, existing_aggregate_id: nil)
+        super(message)
+        @aggregate_type = aggregate_type
+        @aggregate_id = aggregate_id
+        @scope = scope
+        @key = key
+        @existing_aggregate_id = existing_aggregate_id
       end
     end
 
@@ -38,8 +47,8 @@ module Sequent
       include ActiveRecord::ConnectionAdapters::Quoting
       extend Forwardable
 
-      # Must match the exception raised by db/migrate/sequent/update_unique_keys_v04.sql.
-      AGGREGATE_VERSION_CHANGED_MESSAGE = 'aggregate version is not equal to latest event sequence number'
+      # Must match the SQLSTATE raised by db/migrate/sequent/update_unique_keys_v06.sql.
+      AGGREGATE_VERSION_CHANGED_SQLSTATE = 'SQ001'
 
       class OptimisticLockingError < RuntimeError
       end
@@ -312,13 +321,9 @@ module Sequent
 
         call_procedure(connection, 'update_unique_keys', [event_streams.to_json])
       rescue ActiveRecord::RecordNotUnique => e
-        if AggregateKeyNotUniqueError.unique_key_error_message?(e.message)
-          raise AggregateKeyNotUniqueError, e.message
-        else
-          raise OptimisticLockingError
-        end
+        raise AggregateKeyNotUniqueError.from_record_not_unique(e) || OptimisticLockingError
       rescue ActiveRecord::StatementInvalid => e
-        raise unless e.message.include?(AGGREGATE_VERSION_CHANGED_MESSAGE)
+        raise unless aggregate_version_changed?(e)
 
         raise OptimisticLockingError
       end
@@ -406,11 +411,12 @@ module Sequent
           ],
         )
       rescue ActiveRecord::RecordNotUnique => e
-        if AggregateKeyNotUniqueError.unique_key_error_message?(e.message)
-          raise AggregateKeyNotUniqueError, e.message
-        else
-          raise OptimisticLockingError
-        end
+        raise AggregateKeyNotUniqueError.from_record_not_unique(e) || OptimisticLockingError
+      end
+
+      def aggregate_version_changed?(error)
+        result = error.cause.result if error.cause.respond_to?(:result)
+        result&.error_field(PG::Result::PG_DIAG_SQLSTATE) == AGGREGATE_VERSION_CHANGED_SQLSTATE
       end
 
       LOWERCASE_UUID = /\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z/
