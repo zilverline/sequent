@@ -378,6 +378,14 @@ same API behaves differently), `Deprecated:`, `Feature:` and `Bug:`.
   returned `nil` for an event that was not loaded through its aggregate,
   since its keys were swapped.
 
+- Bug: `rake sequent:migrate:unique_keys` could store the unique keys of
+  an aggregate that got new events after the task loaded it. It now
+  retries the group, and no longer keeps every loaded aggregate in
+  memory. Code that stores unique keys itself should use the new
+  `AggregateRepository#update_unique_keys`. Requires running the Sequent
+  migrations. See [Changing the unique keys of an
+  aggregate](https://www.sequent.io/docs/concepts/aggregate-repository.html#changing-the-unique-keys-of-an-aggregate).
+
 - Bug: `valid_date?` returns `false` for values that are not strings,
   instead of raising a `NoMethodError`.
 

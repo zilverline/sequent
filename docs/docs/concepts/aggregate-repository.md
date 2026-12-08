@@ -99,6 +99,34 @@ an AggregateRoot that is added but not yet committed is found, and one whose key
 was loaded is only found by its new key. When `clazz` is given and an AggregateRoot found is of
 another type, a `TypeError` is raised.
 
+## Changing the unique keys of an aggregate
+
+The unique keys of an AggregateRoot are stored when its events are committed. After adding or
+changing a `unique_key`, store the keys of the existing AggregateRoots with:
+
+```sh
+$ bundle exec rake sequent:migrate:unique_keys[Author,100]
+```
+
+The task loads the AggregateRoots of the given type, or of every type, in groups of the given size,
+and stores their unique keys. It runs while the application keeps storing events: when an
+AggregateRoot gets new events after the task loaded it, storing its keys fails with an
+`OptimisticLockingError` instead of storing the keys of the older version, and the task loads the
+group again, at most three times.
+
+To store the keys from your own code, for instance from a background job, load the AggregateRoots
+and pass them to `update_unique_keys`:
+
+```ruby
+authors = Sequent.aggregate_repository.load_aggregates(author_ids, Author)
+Sequent.aggregate_repository.update_unique_keys(authors)
+```
+
+It checks each AggregateRoot against its `stored_sequence_number`, the sequence number of its last
+event in the event store when it was loaded or committed, and fails with an `OptimisticLockingError`
+when it got events since. Retry with freshly loaded AggregateRoots. It refuses AggregateRoots with
+uncommitted events, whose keys would not match what is stored.
+
 ## Check if AggregateRoots exists
 
 ```ruby

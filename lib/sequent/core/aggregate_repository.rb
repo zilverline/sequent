@@ -105,6 +105,7 @@ module Sequent
           .stream_events_for_aggregate(aggregate_id, load_until: load_until) do |event_stream|
             aggregate.stream_from_history(event_stream)
           end
+        aggregate.events_stored!
 
         if clazz
           fail TypeError, "#{aggregate.class} is not a #{clazz}" unless aggregate.class <= clazz
@@ -224,9 +225,23 @@ module Sequent
         streams_with_events = updated_aggregates.map do |aggregate|
           [aggregate.event_stream, aggregate.uncommitted_events]
         end
-        updated_aggregates.each(&:clear_events)
+        updated_aggregates.each(&:events_stored!)
         updated_aggregates.each { |aggregate| check_invariants(aggregate, :commit) }
         store_events command, streams_with_events
+      end
+
+      # Stores the current unique keys of the +aggregates+, for instance after changing the unique keys an aggregate
+      # declares. Fails with an +EventStore::OptimisticLockingError+ when an aggregate has events in the event store
+      # after its +stored_sequence_number+, so the keys of an older version are not stored, and with a
+      # +HasUncommittedEvents+ when an aggregate has events that are not stored yet.
+      def update_unique_keys(aggregates)
+        fail HasUncommittedEvents if aggregates.any? { |aggregate| aggregate.uncommitted_events.any? }
+
+        Sequent.configuration.event_store.update_unique_keys(
+          aggregates.map do |aggregate|
+            aggregate.event_stream.with(aggregate_version: aggregate.stored_sequence_number)
+          end,
+        )
       end
 
       # Clears the Unit of Work.

@@ -747,14 +747,18 @@ BEGIN
   FOR _aggregate IN SELECT aggregate FROM jsonb_array_elements(_stream_records) AS aggregate ORDER BY aggregate->>'aggregate_id' LOOP
     _aggregate_id = _aggregate->>'aggregate_id';
     _aggregate_version = _aggregate->>'aggregate_version';
-    IF _aggregate_version <> (
-      SELECT e.sequence_number AS aggregate_version
-        FROM aggregates a LEFT JOIN events e ON (a.aggregate_id, a.events_partition_key) = (e.aggregate_id, e.partition_key)
+    CONTINUE WHEN _aggregate_version IS NULL;
+
+    -- Lock first and read the events in a statement of its own: a statement that waits for the lock reads the events
+    -- as they were before the transaction holding the lock committed.
+    PERFORM FROM aggregates WHERE aggregate_id = _aggregate_id FOR NO KEY UPDATE;
+    IF _aggregate_version <> COALESCE((
+      SELECT e.sequence_number
+        FROM aggregates a JOIN events e ON (a.aggregate_id, a.events_partition_key) = (e.aggregate_id, e.partition_key)
        WHERE a.aggregate_id = _aggregate_id
        ORDER BY e.sequence_number DESC
        LIMIT 1
-         FOR NO KEY UPDATE OF a
-    ) THEN
+    ), 0) THEN
       RAISE EXCEPTION 'update_unique_keys: aggregate version is not equal to latest event sequence number for aggregate %', _aggregate_id;
     END IF;
   END LOOP;
@@ -1670,6 +1674,7 @@ ALTER TABLE ONLY sequent_schema.snapshot_records
 SET search_path TO public,view_schema,sequent_schema;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261207123426'),
 ('20261204120000'),
 ('20261120120000'),
 ('20261119120000'),

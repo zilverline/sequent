@@ -38,6 +38,9 @@ module Sequent
       include ActiveRecord::ConnectionAdapters::Quoting
       extend Forwardable
 
+      # Must match the exception raised by db/migrate/sequent/update_unique_keys_v04.sql.
+      AGGREGATE_VERSION_CHANGED_MESSAGE = 'aggregate version is not equal to latest event sequence number'
+
       class OptimisticLockingError < RuntimeError
       end
 
@@ -302,6 +305,8 @@ module Sequent
         end
       end
 
+      # Fails with an OptimisticLockingError when an event stream has an +aggregate_version+, the sequence number of
+      # the last event its unique keys were derived from, and the aggregate has later events.
       def update_unique_keys(event_streams)
         fail ArgumentError, 'array of stream records expected' unless event_streams.all?(EventStream)
 
@@ -312,6 +317,10 @@ module Sequent
         else
           raise OptimisticLockingError
         end
+      rescue ActiveRecord::StatementInvalid => e
+        raise unless e.message.include?(AGGREGATE_VERSION_CHANGED_MESSAGE)
+
+        raise OptimisticLockingError
       end
 
       def permanently_delete_event_stream(aggregate_id)

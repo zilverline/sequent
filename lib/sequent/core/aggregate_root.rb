@@ -68,7 +68,9 @@ module Sequent
       include SnapshotConfiguration
       extend ActiveSupport::DescendantsTracker
 
-      attr_reader :id, :uncommitted_events, :sequence_number
+      # +stored_sequence_number+ is the sequence number of the last event of this aggregate in the event store, as far
+      # as this instance knows, or 0 when it has none.
+      attr_reader :id, :uncommitted_events, :sequence_number, :stored_sequence_number
       attr_accessor :latest_snapshot_sequence_number
 
       def self.load_from_history(stream, events)
@@ -88,6 +90,7 @@ module Sequent
           end
           aggregate_root.latest_snapshot_sequence_number = first.sequence_number
           rest.each { |x| aggregate_root.apply_event(x) }
+          aggregate_root.events_stored!
         else
           aggregate_root = allocate # allocate without calling new
           aggregate_root.load_from_history(stream, events)
@@ -99,6 +102,7 @@ module Sequent
         @id = id
         @uncommitted_events = []
         @sequence_number = 1
+        @stored_sequence_number = 0
       end
 
       def load_from_history(_stream, events)
@@ -108,11 +112,13 @@ module Sequent
         @uncommitted_events = []
         @sequence_number = 1
         events.each { |event| apply_event(event) }
+        events_stored!
       end
 
       def initialize_for_streaming(_stream)
         @uncommitted_events = []
         @sequence_number = 1
+        @stored_sequence_number = 0
       end
 
       def stream_from_history(stream_events)
@@ -161,6 +167,13 @@ module Sequent
 
       def clear_events
         @uncommitted_events = []
+      end
+
+      # Records that the events applied so far are in the event store, and clears the uncommitted events. Called after
+      # loading the aggregate and when its events are committed; +sequence_number+ is the number of the next event.
+      def events_stored!
+        @stored_sequence_number = @sequence_number - 1
+        clear_events
       end
 
       def snapshot_outdated?

@@ -288,11 +288,23 @@ module Sequent
                 aggregate_type: args[:aggregate_type],
                 group_size: args[:group_size] || 100,
               ).each do |aggregate_ids|
-                Sequent.configuration.transaction_provider.transaction do
-                  aggregates = Sequent.configuration.aggregate_repository.load_aggregates(aggregate_ids)
-                  Sequent.configuration.event_store.update_unique_keys(aggregates.map(&:event_stream))
-                  count += aggregates.size
-                  printf("\rUpdated unique keys for #{count} aggregates.")
+                attempts = 0
+                begin
+                  attempts += 1
+                  Sequent.configuration.aggregate_repository.clear
+                  Sequent.configuration.transaction_provider.transaction do
+                    repository = Sequent.configuration.aggregate_repository
+                    aggregates = repository.load_aggregates(aggregate_ids)
+                    repository.update_unique_keys(aggregates)
+                    count += aggregates.size
+                    printf("\rUpdated unique keys for #{count} aggregates.")
+                  end
+                rescue Sequent::Core::EventStore::OptimisticLockingError
+                  retry if attempts < 3
+
+                  raise
+                ensure
+                  Sequent.configuration.aggregate_repository.clear
                 end
               end
               puts("\nDone.")
