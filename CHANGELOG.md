@@ -465,6 +465,23 @@ same API behaves differently), `Deprecated:`, `Feature:` and `Bug:`.
   another `updated_at`. See [Updating a
   record](https://www.sequent.io/docs/concepts/projector.html#updating-a-record).
 
+- Bug: `register_snapshot_versions!` failed with a unique violation when
+  code already running the new snapshot version stored events or a
+  snapshot of an aggregate at the same time. See [Versioned
+  snapshots](https://www.sequent.io/docs/concepts/snapshotting.html#versioned-snapshots).
+
+- Bug: `permanently_delete_event_streams` and `store_snapshots` could
+  deadlock with storing events of the same aggregates, since they did
+  not lock the aggregates in the order of their ids. Requires running
+  the Sequent migrations.
+
+- Bug: `delete_all_snapshots` (`rake sequent:snapshots:delete_all`)
+  deleted every snapshot in one transaction, which blocked storing
+  events of every aggregate with a snapshot until it committed. It now
+  deletes them in batches, each in a transaction of its own, so it is no
+  longer atomic. Requires running the Sequent migrations. See [Deleting
+  snapshots](https://www.sequent.io/docs/concepts/snapshotting.html#deleting-snapshots).
+
 # Changelog 8.2.0
 
 - The sequent gem now uses ActiveRecord migrations to handle the

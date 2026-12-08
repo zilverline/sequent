@@ -111,6 +111,33 @@ END;
 $$;
 
 
+--
+-- Name: delete_snapshots_of_aggregates(jsonb, timestamp with time zone); Type: PROCEDURE; Schema: sequent_schema; Owner: -
+--
+
+CREATE PROCEDURE sequent_schema.delete_snapshots_of_aggregates(IN _aggregate_ids jsonb, IN _now timestamp with time zone)
+    LANGUAGE plpgsql
+    SET search_path TO 'sequent_schema'
+    AS $$
+DECLARE
+  _ids uuid[] = ARRAY(SELECT id::uuid FROM jsonb_array_elements_text(_aggregate_ids) AS ids (id));
+BEGIN
+  PERFORM FROM aggregates_that_need_snapshots
+    WHERE aggregate_id = ANY (_ids)
+    ORDER BY aggregate_id, snapshot_version
+      FOR NO KEY UPDATE;
+
+  DELETE FROM snapshot_records
+   WHERE aggregate_id = ANY (_ids);
+
+  UPDATE aggregates_that_need_snapshots
+     SET snapshot_outdated_at = _now
+   WHERE aggregate_id = ANY (_ids)
+     AND snapshot_outdated_at IS NULL;
+END;
+$$;
+
+
 SET default_tablespace = '';
 
 --
@@ -333,6 +360,11 @@ CREATE PROCEDURE sequent_schema.permanently_delete_event_streams(IN _aggregate_i
     SET search_path TO 'sequent_schema'
     AS $$
 BEGIN
+  PERFORM FROM aggregates
+    WHERE aggregate_id IN (SELECT id::uuid FROM jsonb_array_elements_text(_aggregate_ids) AS ids (id))
+    ORDER BY aggregate_id
+      FOR UPDATE;
+
   DELETE FROM events
    USING jsonb_array_elements_text(_aggregate_ids) AS ids (id)
     JOIN aggregates ON ids.id::uuid = aggregates.aggregate_id
@@ -530,8 +562,8 @@ BEGIN
       INSERT INTO aggregates_that_need_snapshots AS row (aggregate_id, aggregate_type_id, snapshot_version, snapshot_outdated_at)
       VALUES (_aggregate_id, _aggregate_type_id, COALESCE((_aggregate->>'snapshot_version')::integer, 1), _snapshot_outdated_at)
           ON CONFLICT (aggregate_id, snapshot_version) DO UPDATE
-         SET snapshot_outdated_at = LEAST(row.snapshot_outdated_at, EXCLUDED.snapshot_outdated_at)
-       WHERE row.snapshot_outdated_at IS DISTINCT FROM EXCLUDED.snapshot_outdated_at;
+         SET snapshot_outdated_at = EXCLUDED.snapshot_outdated_at
+       WHERE row.snapshot_outdated_at IS NULL OR EXCLUDED.snapshot_outdated_at < row.snapshot_outdated_at;
     END IF;
   END LOOP;
 END;
@@ -653,7 +685,7 @@ DECLARE
   _snapshot_version integer;
   _sequence_number snapshot_records.sequence_number%TYPE;
 BEGIN
-  FOR _snapshot IN SELECT * FROM jsonb_array_elements(_snapshots) LOOP
+  FOR _snapshot IN SELECT * FROM jsonb_array_elements(_snapshots) AS snapshot ORDER BY snapshot->>'aggregate_id', (snapshot->>'snapshot_version')::integer LOOP
     _aggregate_id = _snapshot->>'aggregate_id';
     _sequence_number = _snapshot->'sequence_number';
     _snapshot_version = _snapshot->'snapshot_version';
@@ -1704,6 +1736,7 @@ ALTER TABLE ONLY sequent_schema.snapshot_records
 SET search_path TO public,view_schema,sequent_schema;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261208112533'),
 ('20261208105103'),
 ('20261207123426'),
 ('20261204120000'),

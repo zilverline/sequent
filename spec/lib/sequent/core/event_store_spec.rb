@@ -35,6 +35,43 @@ describe Sequent::Core::EventStore do
     )
   end
 
+  # Runs the block while another transaction holds the lock +hold_sql+ takes on the row of +held_id+, and returns
+  # whether +probe_sql+ could lock the row of +probed_id+ once the block waits for the held lock.
+  def lock_available_while_waiting(hold_sql, held_id, probe_sql, probed_id, &)
+    held = Queue.new
+    release = Queue.new
+    holder = Thread.new do
+      ActiveRecord::Base.connection_pool.with_connection do |connection|
+        connection.transaction do
+          connection.exec_query(hold_sql, 'hold', [held_id])
+          held << true
+          release.pop
+        end
+      end
+    end
+    held.pop
+    worker = Thread.new { ActiveRecord::Base.connection_pool.with_connection(&) }
+
+    connection = ActiveRecord::Base.connection
+    50.times do
+      break if connection.select_value('SELECT count(*) FROM pg_locks WHERE NOT granted').positive?
+
+      sleep 0.1
+    end
+    available = true
+    connection.transaction do
+      connection.exec_query(probe_sql, 'probe', [probed_id])
+      fail ActiveRecord::Rollback
+    rescue ActiveRecord::LockWaitTimeout
+      available = false
+      raise ActiveRecord::Rollback
+    end
+    available
+  ensure
+    release << true
+    [holder, worker].compact.each(&:join)
+  end
+
   context '.configure' do
     it 'can be configured using a ActiveRecord class' do
       Sequent.configuration.stream_record_class = :foo
@@ -128,6 +165,57 @@ describe Sequent::Core::EventStore do
       expect(event_store.aggregates_that_need_snapshots(nil)).to be_empty
     end
 
+    context 'storing events of an aggregate with an outdated snapshot' do
+      def commit_event(sequence_number, snapshot_outdated_at:)
+        event_store.commit_events(
+          Sequent::Core::Command.new(aggregate_id:),
+          [
+            [
+              Sequent::Core::EventStream.new(
+                aggregate_type: MyAggregate.name,
+                aggregate_id:,
+                snapshot_outdated_at:,
+                snapshot_version: MyAggregate.snapshot_version,
+              ),
+              [MyEvent.new(aggregate_id:, sequence_number:, data: 'more')],
+            ],
+          ],
+        )
+      end
+
+      def snapshot_row
+        ActiveRecord::Base.connection.select_one(<<~SQL, 'snapshot_row', [aggregate_id])
+          SELECT ctid::text, xmin::text, snapshot_outdated_at FROM aggregates_that_need_snapshots WHERE aggregate_id = $1
+        SQL
+      end
+
+      it 'keeps the earliest outdated time without writing the row again' do
+        commit_event(2, snapshot_outdated_at: Time.parse('2024-03-01T10:00:00Z'))
+        stored = snapshot_row
+
+        commit_event(3, snapshot_outdated_at: Time.parse('2024-03-01T11:00:00Z'))
+
+        expect(snapshot_row).to eq(stored)
+      end
+
+      it 'stores an earlier outdated time' do
+        commit_event(2, snapshot_outdated_at: Time.parse('2024-03-01T10:00:00Z'))
+        commit_event(3, snapshot_outdated_at: Time.parse('2024-03-01T09:00:00Z'))
+
+        expect(snapshot_row['snapshot_outdated_at']).to eq(Time.parse('2024-03-01T09:00:00Z'))
+      end
+
+      it 'marks the snapshot outdated again after a snapshot was stored' do
+        commit_event(2, snapshot_outdated_at: Time.parse('2024-03-01T10:00:00Z'))
+        event_store.store_snapshots([snapshot])
+        expect(snapshot_row['snapshot_outdated_at']).to be_nil
+
+        commit_event(3, snapshot_outdated_at: Time.parse('2024-03-01T11:00:00Z'))
+
+        expect(snapshot_row['snapshot_outdated_at']).to eq(Time.parse('2024-03-01T11:00:00Z'))
+      end
+    end
+
     it 'limits the number of concurrent aggregates scheduled for snapshotting' do
       event_store.mark_aggregate_for_snapshotting(
         aggregate_id,
@@ -218,6 +306,48 @@ describe Sequent::Core::EventStore do
       )
     end
 
+    it 'stores the snapshots of several aggregates given in any order' do
+      other_aggregate = MyAggregate.new(Sequent.new_uuid)
+      other_aggregate.event
+      event_store.commit_events(
+        Sequent::Core::Command.new(aggregate_id: other_aggregate.id),
+        [[other_aggregate.event_stream, other_aggregate.uncommitted_events]],
+      )
+      other_snapshot = other_aggregate.take_snapshot
+      other_snapshot.created_at = Time.parse('2024-02-28T04:12:33Z')
+      snapshots = [snapshot, other_snapshot].sort_by(&:aggregate_id).reverse
+
+      event_store.store_snapshots(snapshots)
+
+      expect(snapshots.map { |s| event_store.load_latest_snapshot(s.aggregate_id) }).to eq(snapshots)
+      expect(event_store.aggregates_that_need_snapshots(nil)).to be_empty
+    end
+
+    it 'stores snapshots in the order of their aggregate ids' do
+      other_aggregate = MyAggregate.new(Sequent.new_uuid)
+      other_aggregate.event
+      event_store.commit_events(
+        Sequent::Core::Command.new(aggregate_id: other_aggregate.id),
+        [[other_aggregate.event_stream, other_aggregate.uncommitted_events]],
+      )
+      snapshots = [snapshot, other_aggregate.take_snapshot].sort_by(&:aggregate_id)
+      snapshots.each do |s|
+        event_store.mark_aggregate_for_snapshotting(s.aggregate_id, snapshot_version: MyAggregate.snapshot_version)
+      end
+
+      available = lock_available_while_waiting(
+        'SELECT FROM aggregates_that_need_snapshots WHERE aggregate_id = $1 FOR UPDATE',
+        snapshots.first.aggregate_id,
+        'SELECT FROM aggregates_that_need_snapshots WHERE aggregate_id = $1 FOR UPDATE NOWAIT',
+        snapshots.last.aggregate_id,
+      ) do
+        event_store.store_snapshots(snapshots.reverse)
+      end
+
+      expect(available).to be true
+      expect(event_store.aggregates_that_need_snapshots(nil)).to be_empty
+    end
+
     it 'can delete all snapshots' do
       event_store.store_snapshots([snapshot])
 
@@ -232,6 +362,73 @@ describe Sequent::Core::EventStore do
       expect(event_store.select_aggregates_for_snapshotting(limit: 1)).to include(
         Sequent::Core::AggregateSnapshotNeeded.new(aggregate_id, MyAggregate.name, 42),
       )
+    end
+
+    context 'deleting all snapshots in batches' do
+      let(:aggregates) do
+        Array.new(3) do
+          MyAggregate.new(Sequent.new_uuid).tap do |aggregate|
+            aggregate.event
+            event_store.commit_events(
+              Sequent::Core::Command.new(aggregate_id: aggregate.id),
+              [[aggregate.event_stream, aggregate.uncommitted_events]],
+            )
+          end
+        end
+      end
+
+      before do
+        event_store.store_snapshots([snapshot, *aggregates.map(&:take_snapshot)])
+      end
+
+      def snapshot_count = Sequent::Core::SnapshotRecord.count
+
+      def outdated_aggregate_ids
+        ActiveRecord::Base.connection.select_values(
+          'SELECT aggregate_id FROM aggregates_that_need_snapshots WHERE snapshot_outdated_at IS NOT NULL',
+        )
+      end
+
+      it 'deletes every snapshot and marks it outdated' do
+        expect(snapshot_count).to eq(4)
+
+        event_store.delete_all_snapshots(batch_size: 3)
+
+        expect(snapshot_count).to eq(0)
+        expect(outdated_aggregate_ids).to contain_exactly(aggregate_id, *aggregates.map(&:id))
+      end
+
+      it 'locks the aggregates of a batch in the order of their ids' do
+        first_id, *, last_id = [aggregate_id, *aggregates.map(&:id)].sort
+
+        available = lock_available_while_waiting(
+          'SELECT FROM aggregates_that_need_snapshots WHERE aggregate_id = $1 FOR NO KEY UPDATE',
+          first_id,
+          'SELECT FROM aggregates_that_need_snapshots WHERE aggregate_id = $1 FOR NO KEY UPDATE NOWAIT',
+          last_id,
+        ) do
+          event_store.delete_all_snapshots(batch_size: 4)
+        end
+
+        expect(available).to be true
+        expect(snapshot_count).to eq(0)
+      end
+
+      it 'locks in the order of the aggregate ids inside a transaction' do
+        first_id, *, last_id = [aggregate_id, *aggregates.map(&:id)].sort
+
+        available = lock_available_while_waiting(
+          'SELECT FROM aggregates_that_need_snapshots WHERE aggregate_id = $1 FOR NO KEY UPDATE',
+          first_id,
+          'SELECT FROM aggregates_that_need_snapshots WHERE aggregate_id = $1 FOR NO KEY UPDATE NOWAIT',
+          last_id,
+        ) do
+          ActiveRecord::Base.transaction { event_store.delete_all_snapshots(batch_size: 1) }
+        end
+
+        expect(available).to be true
+        expect(snapshot_count).to eq(0)
+      end
     end
 
     context 'aggregate type of aggregates that need snapshots' do
@@ -307,6 +504,40 @@ describe Sequent::Core::EventStore do
             [aggregate_id, 8] => type_id('MyAggregate'),
           },
         )
+      end
+
+      it 'registers a snapshot version while another transaction stores the same version' do
+        event_store.mark_aggregate_for_snapshotting(aggregate_id, snapshot_version: 7)
+        MyAggregate.enable_snapshots version: 8
+
+        stored = Queue.new
+        release = Queue.new
+        other = Thread.new do
+          ActiveRecord::Base.connection_pool.with_connection do
+            ActiveRecord::Base.transaction do
+              event_store.mark_aggregate_for_snapshotting(aggregate_id, snapshot_version: 8)
+              stored << true
+              release.pop
+            end
+          end
+        end
+        stored.pop
+        releaser = Thread.new do
+          ActiveRecord::Base.connection_pool.with_connection do |connection|
+            50.times do
+              break if connection.select_value('SELECT count(*) FROM pg_locks WHERE NOT granted').positive?
+
+              sleep 0.1
+            end
+            release << true
+          end
+        end
+
+        expect { event_store.register_snapshot_versions! }.not_to raise_error
+        expect(stored_type_ids.keys).to contain_exactly([aggregate_id, 7], [aggregate_id, 8])
+      ensure
+        release << true
+        [other, releaser].compact.each(&:join)
       end
 
       it 'is used to delete the snapshot versions that are not registered' do
@@ -911,6 +1142,54 @@ describe Sequent::Core::EventStore do
         expect(saved_events[0]['sequence_number']).to eq(1)
         expect(saved_events[0]['event_json']).to eq('{"data": null}')
       end
+    end
+
+    it 'deletes the event streams of several aggregates given in any order' do
+      other_ids = Array.new(3) { Sequent.new_uuid }
+      other_ids.each do |id|
+        event_store.commit_events(
+          Sequent::Core::Command.new(aggregate_id: id),
+          [
+            [
+              Sequent::Core::EventStream.new(aggregate_type: 'MyAggregate', aggregate_id: id),
+              [MyEvent.new(aggregate_id: id, sequence_number: 1)],
+            ],
+          ],
+        )
+      end
+      deleted_ids = [aggregate_id, *other_ids.first(2)].sort.reverse
+
+      event_store.permanently_delete_event_streams(deleted_ids)
+
+      expect(deleted_ids.map { |id| event_store.stream_exists?(id) }).to all(be false)
+      expect(event_store.stream_exists?(other_ids.last)).to be true
+    end
+
+    it 'locks the aggregates in the order of their ids' do
+      # Sorts before aggregate_id while its row comes after it in the table.
+      other_id = '00000000-0000-4000-8000-000000000000'
+      event_store.commit_events(
+        Sequent::Core::Command.new(aggregate_id: other_id),
+        [
+          [
+            Sequent::Core::EventStream.new(aggregate_type: 'MyAggregate', aggregate_id: other_id),
+            [MyEvent.new(aggregate_id: other_id, sequence_number: 1)],
+          ],
+        ],
+      )
+      first_id, last_id = [aggregate_id, other_id].sort
+
+      available = lock_available_while_waiting(
+        'SELECT FROM aggregates WHERE aggregate_id = $1 FOR NO KEY UPDATE',
+        first_id,
+        'SELECT FROM aggregates WHERE aggregate_id = $1 FOR NO KEY UPDATE NOWAIT',
+        last_id,
+      ) do
+        event_store.permanently_delete_event_streams([last_id, first_id])
+      end
+
+      expect(available).to be true
+      expect([first_id, last_id].map { |id| event_store.stream_exists?(id) }).to all(be false)
     end
 
     context '#events_exists?' do
