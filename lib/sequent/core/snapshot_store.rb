@@ -66,7 +66,8 @@ module Sequent
                  ($1::jsonb->(t.type))::integer
             FROM existing_versions s
             JOIN aggregate_types t ON s.aggregate_type_id = t.id
-           WHERE ($1::jsonb->(t.type))::integer <> ALL (s.existing_snapshot_versions);
+           WHERE ($1::jsonb->(t.type))::integer <> ALL (s.existing_snapshot_versions)
+              ON CONFLICT (aggregate_id, snapshot_version) DO NOTHING;
         SQL
       end
 

@@ -360,6 +360,40 @@ describe Sequent::Core::EventStore do
         )
       end
 
+      it 'registers a snapshot version while another transaction stores the same version' do
+        event_store.mark_aggregate_for_snapshotting(aggregate_id, snapshot_version: 7)
+        MyAggregate.enable_snapshots version: 8
+
+        stored = Queue.new
+        release = Queue.new
+        other = Thread.new do
+          ActiveRecord::Base.connection_pool.with_connection do
+            ActiveRecord::Base.transaction do
+              event_store.mark_aggregate_for_snapshotting(aggregate_id, snapshot_version: 8)
+              stored << true
+              release.pop
+            end
+          end
+        end
+        stored.pop
+        releaser = Thread.new do
+          ActiveRecord::Base.connection_pool.with_connection do |connection|
+            50.times do
+              break if connection.select_value('SELECT count(*) FROM pg_locks WHERE NOT granted').positive?
+
+              sleep 0.1
+            end
+            release << true
+          end
+        end
+
+        expect { event_store.register_snapshot_versions! }.not_to raise_error
+        expect(stored_type_ids.keys).to contain_exactly([aggregate_id, 7], [aggregate_id, 8])
+      ensure
+        release << true
+        [other, releaser].compact.each(&:join)
+      end
+
       it 'is used to delete the snapshot versions that are not registered' do
         commit_other_aggregate
         event_store.mark_aggregate_for_snapshotting(aggregate_id, snapshot_version: 7)

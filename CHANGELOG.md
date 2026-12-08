@@ -465,6 +465,11 @@ same API behaves differently), `Deprecated:`, `Feature:` and `Bug:`.
   another `updated_at`. See [Updating a
   record](https://www.sequent.io/docs/concepts/projector.html#updating-a-record).
 
+- Bug: `register_snapshot_versions!` failed with a unique violation when
+  code already running the new snapshot version stored events or a
+  snapshot of an aggregate at the same time. See [Versioned
+  snapshots](https://www.sequent.io/docs/concepts/snapshotting.html#versioned-snapshots).
+
 # Changelog 8.2.0
 
 - The sequent gem now uses ActiveRecord migrations to handle the
