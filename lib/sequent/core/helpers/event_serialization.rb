@@ -67,6 +67,8 @@ module Sequent
         # truncated to the +time_precision+, and nil when it has not. The values are compared as they are kept in the
         # event, not through its readers, which may change them.
         def self.serialization_error(event, stored)
+          return if event == stored
+
           differences = attribute_differences(event, stored)
           EventSerializationError.new(event, differences) if differences.any?
         end

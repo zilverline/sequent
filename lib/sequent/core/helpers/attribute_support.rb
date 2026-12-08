@@ -49,12 +49,14 @@ module Sequent
           # hierarchy.
           def initialize_types
             @types = inherited_types
+            @attribute_ivars = nil
           end
 
           def attrs(args)
             validate_attrs!(args)
 
             @types.merge!(args)
+            @attribute_ivars = nil
             associations = []
             args.each do |attribute, type|
               attr_accessor attribute
@@ -84,6 +86,10 @@ module Sequent
           #
           def array(type)
             ArrayWithType.new(type)
+          end
+
+          def attribute_ivars
+            @attribute_ivars ||= types.keys.map { |name| :"@#{name}" }.freeze
           end
 
           def deserialize_from_json(args)

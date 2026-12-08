@@ -41,16 +41,13 @@ module Sequent
         def ==(other)
           return false unless other.instance_of?(self.class)
 
-          self.class.types.each_key.all? do |name|
-            EqualSupport.strictly_equal?(
-              instance_variable_get(:"@#{name}"),
-              other.instance_variable_get(:"@#{name}"),
-            )
+          self.class.attribute_ivars.all? do |ivar|
+            EqualSupport.strictly_equal?(instance_variable_get(ivar), other.instance_variable_get(ivar))
           end
         end
 
         def hash
-          [self.class, *self.class.types.each_key.map { |name| instance_variable_get(:"@#{name}") }].hash
+          [self.class, *self.class.attribute_ivars.map { |ivar| instance_variable_get(ivar) }].hash
         end
 
         def eql?(other)
