@@ -539,6 +539,40 @@ describe Sequent::Core::EventStore do
       [other, releaser].compact.each(&:join)
     end
 
+    it 'fails with OptimisticLockingError when a concurrent call stores a key of the same aggregate' do
+      stored = Queue.new
+      release = Queue.new
+      other = Thread.new do
+        ActiveRecord::Base.connection_pool.with_connection do
+          ActiveRecord::Base.transaction do
+            event_store.update_unique_keys([event_stream])
+            stored << true
+            release.pop
+          end
+        end
+      end
+      stored.pop
+      releaser = Thread.new do
+        ActiveRecord::Base.connection_pool.with_connection do |connection|
+          50.times do
+            break if connection.select_value('SELECT count(*) FROM pg_locks WHERE NOT granted').positive?
+
+            sleep 0.1
+          end
+          release << true
+        end
+      end
+
+      expect { event_store.update_unique_keys([event_stream.with(unique_keys: {email: 'b@example.com'})]) }
+        .to raise_error(Sequent::Core::EventStore::OptimisticLockingError) { |error|
+          expect(error.cause).to be_a(ActiveRecord::RecordNotUnique)
+          expect(error.cause.message).to include('aggregate_unique_keys_pkey')
+        }
+    ensure
+      release << true
+      [other, releaser].compact.each(&:join)
+    end
+
     context 'with a key held by another aggregate' do
       let(:other_aggregate_id) { Sequent.new_uuid }
 

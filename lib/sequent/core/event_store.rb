@@ -15,9 +15,9 @@ module Sequent
       attr_reader :aggregate_type, :aggregate_id, :scope, :key, :existing_aggregate_id
 
       # Returns nil when +error+ is not the conflict raised by update_unique_keys.
-      def self.from_record_not_unique(error)
+      def self.from_database_error(error)
         result = error.cause.result if error.cause.respond_to?(:result)
-        return unless result&.error_field(PG::Result::PG_DIAG_TABLE_NAME) == 'aggregate_unique_keys'
+        return unless result&.error_field(PG::Result::PG_DIAG_SQLSTATE) == EventStore::AGGREGATE_KEY_NOT_UNIQUE_SQLSTATE
 
         detail = ::JSON.parse(result.error_field(PG::Result::PG_DIAG_MESSAGE_DETAIL), symbolize_names: true)
         new(
@@ -47,8 +47,10 @@ module Sequent
       include ActiveRecord::ConnectionAdapters::Quoting
       extend Forwardable
 
-      # Must match the SQLSTATE raised by db/migrate/sequent/update_unique_keys_v06.sql.
+      # Must match the SQLSTATEs raised by db/migrate/sequent/update_unique_keys_v06.sql. A unique_violation raised by
+      # PostgreSQL itself means a concurrent change of the same aggregate.
       AGGREGATE_VERSION_CHANGED_SQLSTATE = 'SQ001'
+      AGGREGATE_KEY_NOT_UNIQUE_SQLSTATE = 'SQ002'
 
       class OptimisticLockingError < RuntimeError
       end
@@ -320,12 +322,10 @@ module Sequent
         fail ArgumentError, 'array of stream records expected' unless event_streams.all?(EventStream)
 
         call_procedure(connection, 'update_unique_keys', [event_streams.to_json])
-      rescue ActiveRecord::RecordNotUnique => e
-        raise AggregateKeyNotUniqueError.from_record_not_unique(e) || OptimisticLockingError
-      rescue ActiveRecord::StatementInvalid => e
-        raise unless aggregate_version_changed?(e)
-
+      rescue ActiveRecord::RecordNotUnique
         raise OptimisticLockingError
+      rescue ActiveRecord::StatementInvalid => e
+        raise unique_keys_error(e) || e
       end
 
       def permanently_delete_event_stream(aggregate_id)
@@ -410,13 +410,19 @@ module Sequent
             Sequent::Core::Json.dump(events),
           ],
         )
-      rescue ActiveRecord::RecordNotUnique => e
-        raise AggregateKeyNotUniqueError.from_record_not_unique(e) || OptimisticLockingError
+      rescue ActiveRecord::RecordNotUnique
+        raise OptimisticLockingError
+      rescue ActiveRecord::StatementInvalid => e
+        raise unique_keys_error(e) || e
       end
 
-      def aggregate_version_changed?(error)
+      def unique_keys_error(error)
+        key_error = AggregateKeyNotUniqueError.from_database_error(error)
+        return key_error if key_error
+
         result = error.cause.result if error.cause.respond_to?(:result)
-        result&.error_field(PG::Result::PG_DIAG_SQLSTATE) == AGGREGATE_VERSION_CHANGED_SQLSTATE
+        sqlstate = result&.error_field(PG::Result::PG_DIAG_SQLSTATE)
+        OptimisticLockingError.new if sqlstate == AGGREGATE_VERSION_CHANGED_SQLSTATE
       end
 
       LOWERCASE_UUID = /\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z/

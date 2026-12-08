@@ -776,7 +776,7 @@ BEGIN
   END LOOP;
 
   -- No EXCEPTION block to report a conflict: it would start a subtransaction on every call. A key held by another
-  -- aggregate is skipped here and reported by the query after the loop.
+  -- aggregate is updated to itself instead, which returns its holder.
   FOR _aggregate IN SELECT aggregate FROM jsonb_array_elements(_stream_records) AS aggregate ORDER BY aggregate->>'aggregate_id' LOOP
     _aggregate_id = _aggregate->>'aggregate_id';
     _unique_keys = COALESCE(_aggregate->'unique_keys', '{}'::jsonb);
@@ -789,41 +789,37 @@ BEGIN
         TABLE = 'aggregate_unique_keys';
     END IF;
 
-    INSERT INTO aggregate_unique_keys (aggregate_id, aggregate_type_id, scope, key)
-    SELECT _aggregate_id, _aggregate_type_id, key, value
-      FROM jsonb_each(_unique_keys) AS x
-     ORDER BY 1, 2
-        ON CONFLICT DO NOTHING;
+    WITH claimed AS (
+      INSERT INTO aggregate_unique_keys AS t (aggregate_id, aggregate_type_id, scope, key)
+      SELECT _aggregate_id, _aggregate_type_id, k.key, k.value
+        FROM jsonb_each(_unique_keys) AS k
+       WHERE NOT EXISTS (
+         SELECT FROM aggregate_unique_keys o WHERE (o.aggregate_id, o.scope, o.key) = (_aggregate_id, k.key, k.value)
+       )
+       ORDER BY 1, 2
+          ON CONFLICT (scope, key) DO UPDATE SET aggregate_id = t.aggregate_id
+      RETURNING t.aggregate_id, t.scope, t.key
+    )
+    SELECT claimed.aggregate_id AS existing_aggregate_id, claimed.scope, claimed.key
+      INTO _conflict
+      FROM claimed
+     WHERE claimed.aggregate_id <> _aggregate_id
+     ORDER BY claimed.scope
+     LIMIT 1;
+    IF FOUND THEN
+      RAISE EXCEPTION USING
+        ERRCODE = 'SQ002',
+        MESSAGE = 'duplicate unique key value for aggregate ' || (_aggregate->>'aggregate_type') || ' ' || _aggregate_id,
+        DETAIL = jsonb_build_object(
+          'aggregate_type', _aggregate->>'aggregate_type',
+          'aggregate_id', _aggregate_id,
+          'scope', _conflict.scope,
+          'key', _conflict.key,
+          'existing_aggregate_id', _conflict.existing_aggregate_id
+        )::text,
+        TABLE = 'aggregate_unique_keys';
+    END IF;
   END LOOP;
-
-  SELECT n.aggregate->>'aggregate_type' AS aggregate_type,
-         (n.aggregate->>'aggregate_id')::uuid AS aggregate_id,
-         k.key AS scope,
-         k.value AS key,
-         t.aggregate_id AS existing_aggregate_id
-    INTO _conflict
-    FROM jsonb_array_elements(_stream_records) AS n (aggregate)
-   CROSS JOIN jsonb_each(COALESCE(n.aggregate->'unique_keys', '{}'::jsonb)) AS k
-    -- LIMIT 1 keeps the planner from joining the generic plan with a scan of the whole table.
-    LEFT JOIN LATERAL (
-      SELECT u.aggregate_id FROM aggregate_unique_keys u WHERE (u.scope, u.key) = (k.key, k.value) LIMIT 1
-    ) AS t ON TRUE
-   WHERE t.aggregate_id IS DISTINCT FROM (n.aggregate->>'aggregate_id')::uuid
-   ORDER BY 2, 3
-   LIMIT 1;
-  IF FOUND THEN
-    RAISE EXCEPTION USING
-      ERRCODE = 'unique_violation',
-      MESSAGE = 'duplicate unique key value for aggregate ' || _conflict.aggregate_type || ' ' || _conflict.aggregate_id,
-      DETAIL = jsonb_build_object(
-        'aggregate_type', _conflict.aggregate_type,
-        'aggregate_id', _conflict.aggregate_id,
-        'scope', _conflict.scope,
-        'key', _conflict.key,
-        'existing_aggregate_id', _conflict.existing_aggregate_id
-      )::text,
-      TABLE = 'aggregate_unique_keys';
-  END IF;
 END;
 $$;
 
