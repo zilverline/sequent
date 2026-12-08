@@ -43,11 +43,9 @@ module Sequent
       fail Sequent::Core::AggregateInvariantViolationError.new(aggregate, exception, phase), cause: exception
     end
 
-    DEFAULT_EVENT_SERIALIZATION_ERROR_HANDLER = ->(error) { fail error }
+    DEFAULT_SERIALIZATION_ERROR_HANDLER = ->(error) { fail error }
 
     DEFAULT_SNAPSHOT_LOAD_ERROR_HANDLER = ->(error) { fail error }
-
-    DEFAULT_ATTRIBUTE_TYPE_ERROR_HANDLER = ->(error) { fail error }
 
     DEFAULT_AGGREGATE_SNAPSHOT_VERSIONS = proc do |clazz|
       Sequent::Core::AggregateRoots.snapshot_version_by_type(clazz)
@@ -79,13 +77,11 @@ module Sequent
                   :number_of_replay_processes,
                   :replay_group_target_size,
                   :event_store_schema_name,
-                  :verify_event_serialization,
-                  :event_serialization_error_handler,
+                  :serialization_error_handler,
                   :enable_autoregistration,
                   :aggregate_snapshot_versions,
                   :aggregate_invariant_violation_handler,
                   :snapshot_load_error_handler,
-                  :attribute_type_error_handler,
                   :projectors_replayer_after_prepare_hook,
                   :projectors_replayer_after_activate_hook,
                   :projectors_replayer_total_lock_timeout
@@ -138,8 +134,7 @@ module Sequent
 
       self.offline_replay_persistor_class = DEFAULT_OFFLINE_REPLAY_PERSISTOR_CLASS
       self.online_replay_persistor_class = DEFAULT_ONLINE_REPLAY_PERSISTOR_CLASS
-      self.verify_event_serialization = false
-      self.event_serialization_error_handler = DEFAULT_EVENT_SERIALIZATION_ERROR_HANDLER
+      self.serialization_error_handler = DEFAULT_SERIALIZATION_ERROR_HANDLER
 
       self.logger = Logger.new(STDOUT).tap { |l| l.level = Logger::INFO }
       self.error_locale_resolver = DEFAULT_ERROR_LOCALE_RESOLVER
@@ -148,7 +143,6 @@ module Sequent
       self.aggregate_snapshot_versions = DEFAULT_AGGREGATE_SNAPSHOT_VERSIONS
       self.aggregate_invariant_violation_handler = DEFAULT_AGGREGATE_INVARIANT_VIOLATION_HANDLER
       self.snapshot_load_error_handler = DEFAULT_SNAPSHOT_LOAD_ERROR_HANDLER
-      self.attribute_type_error_handler = DEFAULT_ATTRIBUTE_TYPE_ERROR_HANDLER
 
       self.projectors_replayer_total_lock_timeout = 10.seconds
     end

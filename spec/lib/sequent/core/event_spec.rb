@@ -141,7 +141,7 @@ describe Sequent::Core::Event do
     end
 
     it 'parses a stored date in the local time zone when the attribute type error handler returns' do
-      Sequent.configuration.attribute_type_error_handler = ->(_error) {}
+      Sequent.configuration.serialization_error_handler = ->(_error) {}
 
       deserialized_event = Sequent::Core::Event.deserialize_from_json(stored_with_date)
       expect(deserialized_event.created_at).to eq Time.parse('2022-01-01')

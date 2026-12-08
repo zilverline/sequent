@@ -108,6 +108,7 @@ describe 'Test Helpers' do
       end
 
       it 'publishes the events as they are stored, like the event store' do
+        Sequent.configuration.serialization_error_handler = ->(_error) {}
         commit(event)
 
         expect(published_events.sole.name).to eq 'foo'
@@ -123,15 +124,11 @@ describe 'Test Helpers' do
         expect(published_events).to be_empty
       end
 
-      it 'fails when verifying the serialization of an event that changes when it is stored' do
-        Sequent.configuration.verify_event_serialization = true
-
+      it 'fails on an event that changes when it is stored' do
         expect { commit(event) }.to raise_error(Sequent::Core::EventSerializationError, /name: :foo is stored as "foo"/)
       end
 
-      it 'keeps its state when verifying the serialization fails' do
-        Sequent.configuration.verify_event_serialization = true
-
+      it 'keeps its state when an event changes when it is stored' do
         expect { commit(event) }.to raise_error(Sequent::Core::EventSerializationError)
 
         expect(event_store.stream_exists?('1')).to be false

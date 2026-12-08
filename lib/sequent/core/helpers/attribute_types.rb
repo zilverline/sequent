@@ -4,13 +4,14 @@ require 'bigdecimal'
 require 'date'
 require 'time'
 require_relative '../ext/ext'
+require_relative '../serialization_error'
 require_relative 'array_with_type'
 
 module Sequent
   module Core
-    # Passed to +Sequent::Configuration#attribute_type_error_handler+ when a value loaded from JSON is not the JSON
+    # Passed to +Sequent::Configuration#serialization_error_handler+ when a value loaded from JSON is not the JSON
     # form of the type declared for its attribute.
-    class AttributeTypeError < RuntimeError
+    class AttributeTypeError < SerializationError
       attr_reader :class_name, :attribute_name, :value, :type
 
       def initialize(class_name, attribute_name, value, type)
@@ -36,10 +37,24 @@ module Sequent
       #
       # Converts the values of attributes loaded from JSON to their declared types. A value must be the JSON form of
       # its type, see +converter_for+. Any other value is passed in an AttributeTypeError to
-      # +Sequent.configuration.attribute_type_error_handler+. When the handler returns, the value is converted
+      # +Sequent.configuration.serialization_error_handler+. When the handler returns, the value is converted
       # leniently by the +deserialize_from_json+ of the type, as Sequent did before 9.0.
       #
       module AttributeTypes
+        TYPE_ERRORS_KEY = :sequent_attribute_type_errors
+        NO_TYPE_ERRORS = [].freeze
+
+        # Yields, and returns the [object, attribute name] of every value the block passed to a serialization error
+        # handler that returned. Allocates nothing when there is none.
+        def self.collect_type_errors
+          previous = Thread.current[TYPE_ERRORS_KEY]
+          Thread.current[TYPE_ERRORS_KEY] = NO_TYPE_ERRORS
+          yield
+          Thread.current[TYPE_ERRORS_KEY]
+        ensure
+          Thread.current[TYPE_ERRORS_KEY] = previous
+        end
+
         class Converter
           attr_reader :type
 
@@ -49,9 +64,11 @@ module Sequent
 
           def invalid(value, owner, name, index)
             attribute_name = index ? "#{name}[#{index}]" : name.to_s
-            Sequent.configuration.attribute_type_error_handler.call(
+            Sequent.configuration.serialization_error_handler.call(
               AttributeTypeError.new(owner.class.name, attribute_name, value, type),
             )
+            type_errors = Thread.current[TYPE_ERRORS_KEY]
+            Thread.current[TYPE_ERRORS_KEY] = [*type_errors, [owner, attribute_name]] if type_errors
             type.deserialize_from_json(value)
           end
         end

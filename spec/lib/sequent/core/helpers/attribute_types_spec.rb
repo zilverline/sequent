@@ -27,7 +27,7 @@ describe Sequent::Core::Helpers::AttributeTypes do
 
   def errors_when_handler_returns
     errors = []
-    Sequent.configuration.attribute_type_error_handler = ->(error) { errors << error }
+    Sequent.configuration.serialization_error_handler = ->(error) { errors << error }
     errors
   end
 
