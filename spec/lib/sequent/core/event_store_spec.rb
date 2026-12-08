@@ -566,11 +566,41 @@ describe Sequent::Core::EventStore do
       expect { event_store.update_unique_keys([event_stream.with(unique_keys: {email: 'b@example.com'})]) }
         .to raise_error(Sequent::Core::EventStore::OptimisticLockingError) { |error|
           expect(error.cause).to be_a(ActiveRecord::RecordNotUnique)
-          expect(error.cause.message).to include('aggregate_unique_keys_pkey')
+          expect(error.cause.cause.result.error_field(PG::Result::PG_DIAG_CONSTRAINT_NAME))
+            .to eq('aggregate_unique_keys_pkey')
         }
     ensure
       release << true
       [other, releaser].compact.each(&:join)
+    end
+
+    context 'with a database still on update_unique_keys v05' do
+      def apply_update_unique_keys(version)
+        sql = File.read(
+          File.expand_path(format('../../../../db/migrate/sequent/update_unique_keys_v%02d.sql', version), __dir__),
+        )
+        Sequent::Support::Database.with_search_path(Sequent.configuration.event_store_schema_name) do
+          ActiveRecord::Base.connection.execute(sql)
+        end
+      end
+
+      before { apply_update_unique_keys(5) }
+      after { apply_update_unique_keys(6) }
+
+      it 'fails with AggregateKeyNotUniqueError when another aggregate holds the key' do
+        other_aggregate_id = Sequent.new_uuid
+        commit_with_unique_keys(other_aggregate_id, {email: 'a@example.com'})
+
+        expect { event_store.update_unique_keys([event_stream]) }.to raise_error(
+          an_instance_of(Sequent::Core::AggregateKeyNotUniqueError)
+            .and(having_attributes(aggregate_type: 'MyAggregate', aggregate_id:, existing_aggregate_id: nil)),
+        )
+      end
+
+      it 'fails with OptimisticLockingError when events were stored after the version the aggregate was loaded at' do
+        expect { event_store.update_unique_keys([event_stream.with(aggregate_version: 0)]) }
+          .to raise_error(Sequent::Core::EventStore::OptimisticLockingError)
+      end
     end
 
     context 'with a key held by another aggregate' do

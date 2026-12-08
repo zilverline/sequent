@@ -808,7 +808,7 @@ BEGIN
      LIMIT 1;
     IF FOUND THEN
       RAISE EXCEPTION USING
-        ERRCODE = 'SQ002',
+        ERRCODE = 'unique_violation',
         MESSAGE = 'duplicate unique key value for aggregate ' || (_aggregate->>'aggregate_type') || ' ' || _aggregate_id,
         DETAIL = jsonb_build_object(
           'aggregate_type', _aggregate->>'aggregate_type',
@@ -817,7 +817,8 @@ BEGIN
           'key', _conflict.key,
           'existing_aggregate_id', _conflict.existing_aggregate_id
         )::text,
-        TABLE = 'aggregate_unique_keys';
+        TABLE = 'aggregate_unique_keys',
+        CONSTRAINT = 'aggregate_unique_keys_scope_key_key';
     END IF;
   END LOOP;
 END;
