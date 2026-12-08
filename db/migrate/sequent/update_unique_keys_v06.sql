@@ -13,8 +13,8 @@ BEGIN
     _aggregate_version = _aggregate->>'aggregate_version';
     CONTINUE WHEN _aggregate_version IS NULL;
 
-    -- Lock first and read the events in a statement of its own: a statement that waits for the lock reads the events
-    -- as they were before the transaction holding the lock committed.
+    -- Lock the aggregate before the query that reads its events, not in that same query. A query that waits for a
+    -- lock still reads the events as they were when it started, so it misses those of the transaction it waited for.
     PERFORM FROM aggregates WHERE aggregate_id = _aggregate_id FOR NO KEY UPDATE;
     IF _aggregate_version <> COALESCE((
       SELECT e.sequence_number
