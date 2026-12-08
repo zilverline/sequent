@@ -283,10 +283,12 @@ module Sequent
               are present in the database.
             EOS
             task :unique_keys, %i[aggregate_type group_size] => :connect do |_task, args|
+              usage = 'usage rake sequent:migrate:unique_keys[aggregate_type,group_size]'
+              group_size = integer_argument(args[:group_size], 'group_size', usage) || 100
               count = 0
               Sequent.configuration.event_store.event_streams_enumerator(
                 aggregate_type: args[:aggregate_type],
-                group_size: args[:group_size] || 100,
+                group_size:,
               ).each do |aggregate_ids|
                 attempts = 0
                 begin

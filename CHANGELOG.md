@@ -176,8 +176,9 @@ same API behaves differently), `Deprecated:`, `Feature:` and `Bug:`.
   unused.
 
 - Breaking: the rake tasks `sequent:aggregates:update_partition_keys`,
-  `sequent:snapshots:take_snapshots`, `sequent:projectors:replay:replay`
-  and `sequent:projectors:replay:catchup` fail with an `ArgumentError`
+  `sequent:snapshots:take_snapshots`, `sequent:projectors:replay:replay`,
+  `sequent:projectors:replay:catchup` and `sequent:migrate:unique_keys`
+  fail with an `ArgumentError`
   when a numeric argument is not made of digits, instead of reading
   `abc` as 0 and `7x` as 7.
 
@@ -251,6 +252,12 @@ same API behaves differently), `Deprecated:`, `Feature:` and `Bug:`.
   archive schemas, and the view schema only when `migrations_class` is
   set, which it is not by default. With the defaults `db/structure.sql`
   now includes the view schema, which it never did before.
+
+- Behaviour: commands show their attributes in `to_s` and `inspect`, like
+  events and value objects, and all three show the value of an attribute
+  declared as `Sequent::Secret` as `[FILTERED]`. A command holds the
+  secret unencrypted until the command service encrypts it, and the
+  default `inspect` showed it.
 
 - Behaviour: `ArrayWithType#to_s` returns `array(<item type>)` instead
   of Ruby code that creates it.
