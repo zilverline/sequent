@@ -284,8 +284,7 @@ A Projector writes its Records through a persistor. During normal operation this
 `online_replay_persistor_class` for the initial replay, and of the `offline_replay_persistor_class`
 for catching up and going live. Both are the `ActiveRecordPersistor` by default. A persistor that
 batches its writes, like the `ReplayOptimizedPostgresPersistor`, writes them in `flush`.
-`Persistor#commit` and `Projector#commit` are deprecated aliases of `flush`, so a custom persistor
-implements `flush`.
+A custom persistor implements `flush`.
 
 Both persistors store the same timestamps. A Record created with a `created_at` and without an
 `updated_at` gets the `created_at` as its `updated_at`, and a given `updated_at` is kept. When

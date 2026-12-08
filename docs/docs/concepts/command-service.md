@@ -24,15 +24,14 @@ When something fails, an Exception is raised and the transaction is rolled back.
 
 The CommandService executes the Commands in a block passed to the `transaction` method of the
 `transaction_provider` in the [configuration](configuration.html). A custom transaction provider must
-implement `transaction`; `transactional` is a deprecated alias.
+implement `transaction`.
 
 The default `ActiveRecordTransactionProvider` uses `ActiveRecord::Base.transaction`, without
 starting a nested transaction (savepoint) when a transaction is already open. So when Commands are
 executed inside your own transaction, an `ActiveRecord::Rollback` raised in a Command rolls back that
 whole transaction instead of only the Command. Use `transaction(requires_new: true)` of the
 transaction provider, or `ActiveRecord::Base.transaction(requires_new: true)`, where you need a
-nested transaction. Passing `requires_new: true` to `ActiveRecordTransactionProvider.new` is
-deprecated and warns.
+nested transaction.
 
 The transaction provider registers callbacks on the current database transaction, using
 ActiveRecord's transaction callbacks: `before_commit`, `after_commit` (see
