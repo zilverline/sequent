@@ -305,9 +305,9 @@ same API behaves differently), `Deprecated:`, `Feature:` and `Bug:`.
   a unique key held by another aggregate. A transaction that stored
   events more than 64 times overflowed PostgreSQL's subtransaction
   cache, which slows down every other session. The
-  `AggregateKeyNotUniqueError` is built from the constraint and DETAIL
-  of the database error instead of parsed from its message: it has new
-  readers `scope`, `key` and `existing_aggregate_id`,
+  `AggregateKeyNotUniqueError` is built from the fields of the database
+  error instead of parsed from its message: it has new readers `scope`,
+  `key` and `existing_aggregate_id`,
   `AggregateKeyNotUniqueError.unique_key_error_message?` is removed and
   `AggregateKeyNotUniqueError.new(message)` no longer reads the aggregate
   from the message. Under `REPEATABLE READ` a concurrently claimed key
