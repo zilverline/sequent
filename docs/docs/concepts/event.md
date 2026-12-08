@@ -80,6 +80,14 @@ therefore publishes the Events as they are loaded from it, so Projectors and Wor
 values when the Events are stored and when they are replayed. The AggregateRoot keeps the values it
 applied.
 
+`Sequent.now` returns the current time cut off at the `time_precision`, the way it is stored. An
+Event created without a `created_at` gets it. Use it for other times you set to the current time, so
+the AggregateRoot applies the same time that Projectors and a replay see:
+
+```ruby
+apply InvoicePaid, paid_at: Sequent.now
+```
+
 Set `Sequent.configuration.verify_event_serialization` in your specs to fail when an Event changes
 when it is stored, other than by truncating its times, so the domain code can be fixed. In
 production you can report the error without failing the command:

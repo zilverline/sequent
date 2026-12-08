@@ -21,8 +21,7 @@ module Sequent
         fail 'Missing aggregate_id' unless @aggregate_id
         fail 'Missing sequence_number' unless @sequence_number
 
-        # At the precision it is stored with, so the event equals its stored copy.
-        @created_at ||= Time.now.floor(Sequent.configuration.time_precision)
+        @created_at ||= Sequent.now
       end
 
       def payload

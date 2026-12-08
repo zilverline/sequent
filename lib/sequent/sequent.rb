@@ -46,6 +46,12 @@ module Sequent
     migrations_class&.activate_current_configuration!
   end
 
+  # The current time, cut off at the +time_precision+ events are stored with, so a time set to it is the same in the
+  # aggregate that applies an event and in its stored copy.
+  def self.now
+    Time.now.floor(configuration.time_precision)
+  end
+
   # Short hand for Sequent.configuration.command_service
   def self.command_service
     configuration.command_service
