@@ -301,15 +301,19 @@ same API behaves differently), `Deprecated:`, `Feature:` and `Bug:`.
 - Behaviour: `ArrayWithType#to_s` returns `array(<item type>)` instead
   of Ruby code that creates it.
 
-- Behaviour: storing events no longer starts a subtransaction to report
+- Breaking: storing events no longer starts a subtransaction to report
   a unique key held by another aggregate. A transaction that stored
   events more than 64 times overflowed PostgreSQL's subtransaction
   cache, which slows down every other session. The
-  `AggregateKeyNotUniqueError` has new readers `scope`, `key` and
-  `existing_aggregate_id`, the aggregate that holds the key, and is
-  built from the fields of the database error instead of parsed from
-  its message, so `AggregateKeyNotUniqueError.unique_key_error_message?`
-  is removed. Requires running the Sequent migrations.
+  `AggregateKeyNotUniqueError` is built from the fields of the database
+  error instead of parsed from its message: it has new readers `scope`,
+  `key` and `existing_aggregate_id`,
+  `AggregateKeyNotUniqueError.unique_key_error_message?` is removed and
+  `AggregateKeyNotUniqueError.new(message)` no longer reads the aggregate
+  from the message. Under `REPEATABLE READ` a concurrently claimed key
+  fails with a serialization failure. Requires running the Sequent
+  migrations. See [A unique key held by another
+  aggregate](https://www.sequent.io/docs/concepts/aggregate-repository.html#a-unique-key-held-by-another-aggregate).
 
 - Deprecated: `Sequent::Core::Oj` warns, once, and calls
   `Sequent::Core::Json`. Use `Sequent::Core::Json`.

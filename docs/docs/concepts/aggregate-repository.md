@@ -99,6 +99,23 @@ an AggregateRoot that is added but not yet committed is found, and one whose key
 was loaded is only found by its new key. When `clazz` is given and an AggregateRoot found is of
 another type, a `TypeError` is raised.
 
+## A unique key held by another aggregate
+
+Committing an AggregateRoot whose unique key another AggregateRoot already holds fails with a
+`Sequent::Core::AggregateKeyNotUniqueError`, and none of the events are stored. Its readers say
+which key could not be claimed and by whom:
+
+- `aggregate_type` and `aggregate_id`: the AggregateRoot that could not claim the key.
+- `scope` and `key`: the key, with symbolized names, as `unique_key` declares it.
+- `existing_aggregate_id`: the AggregateRoot that holds the key, or `nil` when it gave the key up
+  again before the error was raised.
+
+A key that moves from one AggregateRoot to another stored in the same commit is not a conflict.
+
+Under the `REPEATABLE READ` and `SERIALIZABLE` isolation levels, a key claimed by a transaction
+that committed after yours started fails with an `ActiveRecord::SerializationFailure` instead.
+Retrying the transaction raises the `AggregateKeyNotUniqueError`.
+
 ## Changing the unique keys of an aggregate
 
 The unique keys of an AggregateRoot are stored when its events are committed. After adding or
