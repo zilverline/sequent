@@ -210,6 +210,11 @@ same API behaves differently), `Deprecated:`, `Feature:` and `Bug:`.
   when a numeric argument is not made of digits, instead of reading
   `abc` as 0 and `7x` as 7.
 
+- Behaviour: the `AggregateSnapshotter` takes a snapshot from all events
+  of the aggregate instead of from its previous snapshot and the events
+  after it. See
+  [Snapshotting](https://www.sequent.io/docs/concepts/snapshotting.html).
+
 - Behaviour: a command keeps a `created_at` passed to `new` instead of
   replacing it with the current time, the same as an event, and
   `Command#update` keeps the `created_at` of the command it copies.

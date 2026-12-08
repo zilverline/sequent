@@ -22,6 +22,10 @@ You can schedule this task to run in the background regularly as it
 will simply do nothing if there are no aggregates that need a new
 snapshot.
 
+A snapshot is taken from all events of the aggregate, not from its previous snapshot, so state
+that a previous snapshot holds but the events do not build, for instance from a bug in an event
+handler that has since been fixed, is not carried over to the new snapshot.
+
 The threshold and version are class attributes, so subclasses of an aggregate that calls
 `enable_snapshots` take snapshots too, with the same threshold and version, unless they call
 `enable_snapshots` themselves.
