@@ -470,6 +470,11 @@ same API behaves differently), `Deprecated:`, `Feature:` and `Bug:`.
   snapshot of an aggregate at the same time. See [Versioned
   snapshots](https://www.sequent.io/docs/concepts/snapshotting.html#versioned-snapshots).
 
+- Bug: `permanently_delete_event_streams` and `store_snapshots` could
+  deadlock with storing events of the same aggregates, since they did
+  not lock the aggregates in the order of their ids. Requires running
+  the Sequent migrations.
+
 # Changelog 8.2.0
 
 - The sequent gem now uses ActiveRecord migrations to handle the

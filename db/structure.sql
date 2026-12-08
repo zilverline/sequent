@@ -333,6 +333,11 @@ CREATE PROCEDURE sequent_schema.permanently_delete_event_streams(IN _aggregate_i
     SET search_path TO 'sequent_schema'
     AS $$
 BEGIN
+  PERFORM FROM aggregates
+    WHERE aggregate_id IN (SELECT id::uuid FROM jsonb_array_elements_text(_aggregate_ids) AS ids (id))
+    ORDER BY aggregate_id
+      FOR UPDATE;
+
   DELETE FROM events
    USING jsonb_array_elements_text(_aggregate_ids) AS ids (id)
     JOIN aggregates ON ids.id::uuid = aggregates.aggregate_id
@@ -653,7 +658,7 @@ DECLARE
   _snapshot_version integer;
   _sequence_number snapshot_records.sequence_number%TYPE;
 BEGIN
-  FOR _snapshot IN SELECT * FROM jsonb_array_elements(_snapshots) LOOP
+  FOR _snapshot IN SELECT * FROM jsonb_array_elements(_snapshots) AS snapshot ORDER BY snapshot->>'aggregate_id', (snapshot->>'snapshot_version')::integer LOOP
     _aggregate_id = _snapshot->>'aggregate_id';
     _sequence_number = _snapshot->'sequence_number';
     _snapshot_version = _snapshot->'snapshot_version';
