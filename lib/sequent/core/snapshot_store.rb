@@ -36,9 +36,19 @@ module Sequent
         deserialize_event(snapshot_hash) unless snapshot_hash['aggregate_id'].nil?
       end
 
-      # Deletes all snapshots for all aggregates
-      def delete_all_snapshots
-        call_procedure(connection, 'delete_all_snapshots', [Time.now])
+      # Deletes all snapshots for all aggregates and marks them as outdated, in batches of +batch_size+
+      # aggregates. Called outside a transaction each batch commits on its own, so storing events is only
+      # blocked for the aggregates of one batch at a time.
+      def delete_all_snapshots(batch_size: 2_000)
+        now = Time.now
+        last_aggregate_id = nil
+        loop do
+          aggregate_ids = snapshotted_aggregate_ids(after: last_aggregate_id, limit: batch_size)
+          break if aggregate_ids.empty?
+
+          call_procedure(connection, 'delete_snapshots_of_aggregates', [aggregate_ids.to_json, now])
+          last_aggregate_id = aggregate_ids.last
+        end
       end
 
       def register_snapshot_versions!
@@ -174,6 +184,21 @@ module Sequent
       end
 
       private
+
+      def snapshotted_aggregate_ids(after:, limit:)
+        after_condition = 'WHERE aggregate_id > $2' if after
+        connection.select_values(
+          <<~SQL,
+            SELECT DISTINCT aggregate_id
+              FROM aggregates_that_need_snapshots
+              #{after_condition}
+             ORDER BY aggregate_id
+             LIMIT $1
+          SQL
+          'snapshotted_aggregate_ids',
+          [limit, after].compact,
+        )
+      end
 
       def snapshot_version_by_type(clazz = AggregateRoot)
         fail 'subclass responsibility'

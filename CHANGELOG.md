@@ -475,6 +475,13 @@ same API behaves differently), `Deprecated:`, `Feature:` and `Bug:`.
   not lock the aggregates in the order of their ids. Requires running
   the Sequent migrations.
 
+- Bug: `delete_all_snapshots` (`rake sequent:snapshots:delete_all`)
+  deleted every snapshot in one transaction, which blocked storing
+  events of every aggregate with a snapshot until it committed. It now
+  deletes them in batches, each in a transaction of its own, so it is no
+  longer atomic. Requires running the Sequent migrations. See [Deleting
+  snapshots](https://www.sequent.io/docs/concepts/snapshotting.html#deleting-snapshots).
+
 # Changelog 8.2.0
 
 - The sequent gem now uses ActiveRecord migrations to handle the

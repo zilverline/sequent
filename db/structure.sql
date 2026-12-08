@@ -111,6 +111,33 @@ END;
 $$;
 
 
+--
+-- Name: delete_snapshots_of_aggregates(jsonb, timestamp with time zone); Type: PROCEDURE; Schema: sequent_schema; Owner: -
+--
+
+CREATE PROCEDURE sequent_schema.delete_snapshots_of_aggregates(IN _aggregate_ids jsonb, IN _now timestamp with time zone)
+    LANGUAGE plpgsql
+    SET search_path TO 'sequent_schema'
+    AS $$
+DECLARE
+  _ids uuid[] = ARRAY(SELECT id::uuid FROM jsonb_array_elements_text(_aggregate_ids) AS ids (id));
+BEGIN
+  PERFORM FROM aggregates_that_need_snapshots
+    WHERE aggregate_id = ANY (_ids)
+    ORDER BY aggregate_id, snapshot_version
+      FOR NO KEY UPDATE;
+
+  DELETE FROM snapshot_records
+   WHERE aggregate_id = ANY (_ids);
+
+  UPDATE aggregates_that_need_snapshots
+     SET snapshot_outdated_at = _now
+   WHERE aggregate_id = ANY (_ids)
+     AND snapshot_outdated_at IS NULL;
+END;
+$$;
+
+
 SET default_tablespace = '';
 
 --

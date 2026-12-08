@@ -364,6 +364,73 @@ describe Sequent::Core::EventStore do
       )
     end
 
+    context 'deleting all snapshots in batches' do
+      let(:aggregates) do
+        Array.new(3) do
+          MyAggregate.new(Sequent.new_uuid).tap do |aggregate|
+            aggregate.event
+            event_store.commit_events(
+              Sequent::Core::Command.new(aggregate_id: aggregate.id),
+              [[aggregate.event_stream, aggregate.uncommitted_events]],
+            )
+          end
+        end
+      end
+
+      before do
+        event_store.store_snapshots([snapshot, *aggregates.map(&:take_snapshot)])
+      end
+
+      def snapshot_count = Sequent::Core::SnapshotRecord.count
+
+      def outdated_aggregate_ids
+        ActiveRecord::Base.connection.select_values(
+          'SELECT aggregate_id FROM aggregates_that_need_snapshots WHERE snapshot_outdated_at IS NOT NULL',
+        )
+      end
+
+      it 'deletes every snapshot and marks it outdated' do
+        expect(snapshot_count).to eq(4)
+
+        event_store.delete_all_snapshots(batch_size: 3)
+
+        expect(snapshot_count).to eq(0)
+        expect(outdated_aggregate_ids).to contain_exactly(aggregate_id, *aggregates.map(&:id))
+      end
+
+      it 'locks the aggregates of a batch in the order of their ids' do
+        first_id, *, last_id = [aggregate_id, *aggregates.map(&:id)].sort
+
+        available = lock_available_while_waiting(
+          'SELECT FROM aggregates_that_need_snapshots WHERE aggregate_id = $1 FOR NO KEY UPDATE',
+          first_id,
+          'SELECT FROM aggregates_that_need_snapshots WHERE aggregate_id = $1 FOR NO KEY UPDATE NOWAIT',
+          last_id,
+        ) do
+          event_store.delete_all_snapshots(batch_size: 4)
+        end
+
+        expect(available).to be true
+        expect(snapshot_count).to eq(0)
+      end
+
+      it 'locks in the order of the aggregate ids inside a transaction' do
+        first_id, *, last_id = [aggregate_id, *aggregates.map(&:id)].sort
+
+        available = lock_available_while_waiting(
+          'SELECT FROM aggregates_that_need_snapshots WHERE aggregate_id = $1 FOR NO KEY UPDATE',
+          first_id,
+          'SELECT FROM aggregates_that_need_snapshots WHERE aggregate_id = $1 FOR NO KEY UPDATE NOWAIT',
+          last_id,
+        ) do
+          ActiveRecord::Base.transaction { event_store.delete_all_snapshots(batch_size: 1) }
+        end
+
+        expect(available).to be true
+        expect(snapshot_count).to eq(0)
+      end
+    end
+
     context 'aggregate type of aggregates that need snapshots' do
       let(:other_aggregate_id) { Sequent.new_uuid }
 

@@ -95,4 +95,9 @@ application is deployed. This will cause a temporary drop in performance when lo
 snapshotted aggregates, since all events will have to be reloaded and replayed when an aggregate
 is accessed.
 
-To delete all snapshots, you can execute `bundle exec rake sequent:snapshots:delete_all`.
+To delete all snapshots, you can execute `bundle exec rake sequent:snapshots:delete_all`
+(`EventStore#delete_all_snapshots`). It deletes the snapshots in batches of 2000 aggregates
+(`batch_size:`), each in a transaction of its own, so storing events only waits for the aggregates
+of one batch. The deletion is therefore not atomic: while it runs, some aggregates are loaded
+without a snapshot and others still with one. Called inside a transaction, all batches run in that
+transaction.
