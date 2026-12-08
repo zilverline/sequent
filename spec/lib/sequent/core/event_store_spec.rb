@@ -128,6 +128,57 @@ describe Sequent::Core::EventStore do
       expect(event_store.aggregates_that_need_snapshots(nil)).to be_empty
     end
 
+    context 'storing events of an aggregate with an outdated snapshot' do
+      def commit_event(sequence_number, snapshot_outdated_at:)
+        event_store.commit_events(
+          Sequent::Core::Command.new(aggregate_id:),
+          [
+            [
+              Sequent::Core::EventStream.new(
+                aggregate_type: MyAggregate.name,
+                aggregate_id:,
+                snapshot_outdated_at:,
+                snapshot_version: MyAggregate.snapshot_version,
+              ),
+              [MyEvent.new(aggregate_id:, sequence_number:, data: 'more')],
+            ],
+          ],
+        )
+      end
+
+      def snapshot_row
+        ActiveRecord::Base.connection.select_one(<<~SQL, 'snapshot_row', [aggregate_id])
+          SELECT ctid::text, xmin::text, snapshot_outdated_at FROM aggregates_that_need_snapshots WHERE aggregate_id = $1
+        SQL
+      end
+
+      it 'keeps the earliest outdated time without writing the row again' do
+        commit_event(2, snapshot_outdated_at: Time.parse('2024-03-01T10:00:00Z'))
+        stored = snapshot_row
+
+        commit_event(3, snapshot_outdated_at: Time.parse('2024-03-01T11:00:00Z'))
+
+        expect(snapshot_row).to eq(stored)
+      end
+
+      it 'stores an earlier outdated time' do
+        commit_event(2, snapshot_outdated_at: Time.parse('2024-03-01T10:00:00Z'))
+        commit_event(3, snapshot_outdated_at: Time.parse('2024-03-01T09:00:00Z'))
+
+        expect(snapshot_row['snapshot_outdated_at']).to eq(Time.parse('2024-03-01T09:00:00Z'))
+      end
+
+      it 'marks the snapshot outdated again after a snapshot was stored' do
+        commit_event(2, snapshot_outdated_at: Time.parse('2024-03-01T10:00:00Z'))
+        event_store.store_snapshots([snapshot])
+        expect(snapshot_row['snapshot_outdated_at']).to be_nil
+
+        commit_event(3, snapshot_outdated_at: Time.parse('2024-03-01T11:00:00Z'))
+
+        expect(snapshot_row['snapshot_outdated_at']).to eq(Time.parse('2024-03-01T11:00:00Z'))
+      end
+    end
+
     it 'limits the number of concurrent aggregates scheduled for snapshotting' do
       event_store.mark_aggregate_for_snapshotting(
         aggregate_id,

@@ -530,8 +530,8 @@ BEGIN
       INSERT INTO aggregates_that_need_snapshots AS row (aggregate_id, aggregate_type_id, snapshot_version, snapshot_outdated_at)
       VALUES (_aggregate_id, _aggregate_type_id, COALESCE((_aggregate->>'snapshot_version')::integer, 1), _snapshot_outdated_at)
           ON CONFLICT (aggregate_id, snapshot_version) DO UPDATE
-         SET snapshot_outdated_at = LEAST(row.snapshot_outdated_at, EXCLUDED.snapshot_outdated_at)
-       WHERE row.snapshot_outdated_at IS DISTINCT FROM EXCLUDED.snapshot_outdated_at;
+         SET snapshot_outdated_at = EXCLUDED.snapshot_outdated_at
+       WHERE row.snapshot_outdated_at IS NULL OR EXCLUDED.snapshot_outdated_at < row.snapshot_outdated_at;
     END IF;
   END LOOP;
 END;
@@ -1704,6 +1704,7 @@ ALTER TABLE ONLY sequent_schema.snapshot_records
 SET search_path TO public,view_schema,sequent_schema;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261208112533'),
 ('20261208105103'),
 ('20261207123426'),
 ('20261204120000'),
