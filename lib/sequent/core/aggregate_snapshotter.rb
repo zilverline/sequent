@@ -37,7 +37,7 @@ module Sequent
       end
 
       def take_snapshot(aggregate_id)
-        aggregate = repository.load_aggregate(aggregate_id)
+        aggregate = repository.load_aggregate_for_snapshotting(aggregate_id)
         Sequent.logger.info "Taking snapshot for aggregate #{aggregate}"
         aggregate.take_snapshot
       rescue StandardError => e

@@ -44,6 +44,18 @@ describe Sequent::Core::AggregateSnapshotter do
     expect(Sequent::Core::SnapshotRecord.last.snapshot_type).to eq Sequent::Core::SnapshotEvent.name
   end
 
+  it 'takes the snapshot from the events, not from an earlier snapshot' do
+    aggregate = Sequent.aggregate_repository.load_aggregate(aggregate_id)
+    aggregate.instance_variable_set(:@not_from_events, true)
+    event_store.store_snapshots([aggregate.take_snapshot])
+    Sequent.aggregate_repository.clear
+
+    Sequent.command_service.execute_commands(take_snapshot)
+
+    snapshotted = Sequent.aggregate_repository.load_aggregate(aggregate_id)
+    expect(snapshotted.instance_variable_defined?(:@not_from_events)).to be false
+  end
+
   context 'loads aggregates with snapshots' do
     let(:events) do
       [
