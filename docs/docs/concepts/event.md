@@ -75,18 +75,23 @@ anyway, you **must** also update all Events in your EventStore.
 ## Storing events
 
 Events are stored as JSON, so a replay sees the values as they are deserialized: times truncated to
-the `time_precision`, symbols as strings and attributes cast to their type. The event store
+the `time_precision`, symbols as strings and hashes with string keys. The event store
 therefore publishes the Events as they are loaded from it, so Projectors and Workflows see the same
 values when the Events are stored and when they are replayed. The AggregateRoot keeps the values it
 applied.
 
-Set `Sequent.configuration.verify_event_serialization` in your specs to fail when an Event changes
-when it is stored, other than by truncating its times, so the domain code can be fixed. In
-production you can report the error without failing the command:
+`Sequent.now` returns the current time cut off at the `time_precision`, the way it is stored. An
+Event created without a `created_at` gets it. Use it for other times you set to the current time, so
+the AggregateRoot applies the same time that Projectors and a replay see:
 
 ```ruby
-config.event_serialization_error_handler = ->(error) { ErrorReporter.report(error) }
+apply InvoicePaid, paid_at: Sequent.now
 ```
+
+Storing an Event compares it with the Event as it is loaded. When it changes other than by truncating
+its times, such as a `Symbol` in a `String` attribute, a `Sequent::Core::EventSerializationError`
+listing the differences is passed to the [serialization error handler](#serialization-errors), which
+raises it by default and so fails the command. Fix the domain code to apply the values it stores.
 
 Storing an Event fails with an `ArgumentError`, instead of converting a value, when:
 
@@ -100,6 +105,69 @@ Storing an Event fails with an `ArgumentError`, instead of converting a value, w
 
 The `events` table also has a `CHECK` constraint that refuses a `sequence_number` below 1.
 
+Storing an Event loads it once, so a value that is not the JSON form of its type, such as an `Integer`
+in a `String` attribute, fails when it is stored as well (see [Loading events](#loading-events)).
+
 PostgreSQL keeps times to the microsecond, so a `time_precision` above 6 is not supported. Setting
 `Sequent.configuration.time_precision` above 6 fails, and so does storing Events while it is above
 6, also when it is taken from `ActiveSupport::JSON::Encoding.time_precision`.
+
+## Loading events
+
+Loading an Event, Command or [ValueObject](value-object.html) from JSON accepts only the JSON form of
+the type of each attribute. `nil` is accepted for every type and stays `nil`.
+
+| Type                         | Accepted JSON value                                                     |
+|------------------------------|-------------------------------------------------------------------------|
+| `String`                     | a string                                                                |
+| `Integer`                    | an integer                                                              |
+| `Float`                      | a number                                                                |
+| `BigDecimal`                 | a string that `BigDecimal()` parses, or an integer                      |
+| `Boolean`                    | `true` or `false`                                                       |
+| `Symbol`                     | a string that is not empty                                              |
+| `Date`, `DateTime`, `Time`   | an ISO 8601 string, read with `Date.iso8601`, `DateTime.iso8601` or `Time.iso8601` |
+| `Array`, `Hash`              | an array, an object                                                     |
+| `array(type)`                | an array whose items are accepted for `type`                            |
+| a `ValueObject`              | an object, whose attributes follow the same rules                       |
+
+Other types, such as `Sequent::Secret` or a class with its own `deserialize_from_json`, deserialize the
+value themselves.
+
+Any other value, such as `"7"` or `""` for an `Integer`, `"true"` for a `Boolean` or `12` for a
+`String`, is passed in a `Sequent::Core::AttributeTypeError` to the [serialization error
+handler](#serialization-errors). The error names the class, the attribute (with the index of an item
+of an `array(type)`, such as `lines[2]`), the value and the type. The default handler raises it.
+
+To load a stored value that is not the JSON form of its type, convert it with an
+[upcast](advanced.html#upcasting) on the class the error names:
+
+```ruby
+class InvoiceSent < Sequent::Event
+  attrs amount: Integer
+
+  upcast do |hash|
+    hash['amount'] = Integer(hash['amount'], 10) if hash['amount'].is_a?(String)
+  end
+end
+```
+
+## Serialization errors
+
+Both errors, the `EventSerializationError` of [storing an Event](#storing-events) and the
+`AttributeTypeError` of [loading one](#loading-events), are passed to the `serialization_error_handler`
+of the [configuration](configuration.html). Both are a `Sequent::Core::SerializationError`. The default
+handler raises the error. A handler that returns, for instance one that reports the error in
+production, lets Sequent continue: an Event that changes is stored anyway, and a value that is not the
+JSON form of its type is converted leniently, as Sequent 8 did (`"7x"` becomes `7`, `""` becomes `nil`
+and a time that is not ISO 8601 is parsed in the local time zone).
+
+```ruby
+config.serialization_error_handler = ->(error) { ErrorReporter.report(error) }
+```
+
+A handler can tell the errors apart by their class, for instance to raise an `EventSerializationError`
+and only report an `AttributeTypeError`.
+
+When an Event applied with a value of the wrong type, such as `"4"` for an `Integer`, is stored, the
+handler gets the `AttributeTypeError` for it, and the `EventSerializationError` leaves that attribute
+out, so one mistake is reported once.

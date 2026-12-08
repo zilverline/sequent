@@ -3,6 +3,7 @@
 require 'active_support'
 require_relative '../ext/ext'
 require_relative 'array_with_type'
+require_relative 'attribute_types'
 require_relative 'default_validators'
 require_relative 'type_conversion_support'
 require_relative 'date_time_validator'
@@ -49,12 +50,14 @@ module Sequent
           # hierarchy.
           def initialize_types
             @types = inherited_types
+            @attribute_ivars = nil
           end
 
           def attrs(args)
             validate_attrs!(args)
 
             @types.merge!(args)
+            @attribute_ivars = nil
             associations = []
             args.each do |attribute, type|
               attr_accessor attribute
@@ -86,6 +89,10 @@ module Sequent
             ArrayWithType.new(type)
           end
 
+          def attribute_ivars
+            @attribute_ivars ||= types.keys.map { |name| :"@#{name}" }.freeze
+          end
+
           def deserialize_from_json(args)
             unless args.nil?
               obj = allocate
@@ -105,11 +112,12 @@ module Sequent
           private
 
           # Generated from the attribute names, since direct assignments are much faster than instance_variable_set;
-          # the types come from a constant, so their names need not be valid Ruby.
+          # the converters of the types come from a constant, so the names of the types need not be valid Ruby.
           def define_attribute_setters
-            remove_const(:SEQUENT_ATTRIBUTE_TYPES) if const_defined?(:SEQUENT_ATTRIBUTE_TYPES, false)
-            const_set(:SEQUENT_ATTRIBUTE_TYPES, @types.values.freeze)
-            private_constant :SEQUENT_ATTRIBUTE_TYPES
+            remove_const(:SEQUENT_ATTRIBUTE_CONVERTERS) if const_defined?(:SEQUENT_ATTRIBUTE_CONVERTERS, false)
+            converters = @types.values.map { |type| AttributeTypes.converter_for(type) }
+            const_set(:SEQUENT_ATTRIBUTE_CONVERTERS, converters.freeze)
+            private_constant :SEQUENT_ATTRIBUTE_CONVERTERS
 
             attributes = @types.keys.map(&:to_sym)
 
@@ -124,8 +132,8 @@ module Sequent
               def update_all_attributes_from_json(attrs)
                 super if defined?(super)
                 #{attributes.each_with_index.map do |attribute, index|
-                  "@#{attribute} = SEQUENT_ATTRIBUTE_TYPES[#{index}]" \
-                    ".deserialize_from_json(attrs[#{attribute.to_s.inspect}])"
+                  "@#{attribute} = SEQUENT_ATTRIBUTE_CONVERTERS[#{index}]" \
+                    ".from_json(attrs[#{attribute.to_s.inspect}], self, #{attribute.inspect})"
                 end.join("\n")}
               end
             RUBY

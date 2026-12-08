@@ -43,7 +43,7 @@ module Sequent
       fail Sequent::Core::AggregateInvariantViolationError.new(aggregate, exception, phase), cause: exception
     end
 
-    DEFAULT_EVENT_SERIALIZATION_ERROR_HANDLER = ->(error) { fail error }
+    DEFAULT_SERIALIZATION_ERROR_HANDLER = ->(error) { fail error }
 
     DEFAULT_SNAPSHOT_LOAD_ERROR_HANDLER = ->(error) { fail error }
 
@@ -77,8 +77,7 @@ module Sequent
                   :number_of_replay_processes,
                   :replay_group_target_size,
                   :event_store_schema_name,
-                  :verify_event_serialization,
-                  :event_serialization_error_handler,
+                  :serialization_error_handler,
                   :enable_autoregistration,
                   :aggregate_snapshot_versions,
                   :aggregate_invariant_violation_handler,
@@ -135,8 +134,7 @@ module Sequent
 
       self.offline_replay_persistor_class = DEFAULT_OFFLINE_REPLAY_PERSISTOR_CLASS
       self.online_replay_persistor_class = DEFAULT_ONLINE_REPLAY_PERSISTOR_CLASS
-      self.verify_event_serialization = false
-      self.event_serialization_error_handler = DEFAULT_EVENT_SERIALIZATION_ERROR_HANDLER
+      self.serialization_error_handler = DEFAULT_SERIALIZATION_ERROR_HANDLER
 
       self.logger = Logger.new(STDOUT).tap { |l| l.level = Logger::INFO }
       self.error_locale_resolver = DEFAULT_ERROR_LOCALE_RESOLVER

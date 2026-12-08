@@ -181,4 +181,14 @@ describe Sequent::Core::Helpers::EqualSupport do
     expect([one, two, value(name: 'b')].uniq.size).to eq 2
     expect(Set.new([one, two]).size).to eq 1
   end
+
+  it 'compares the attributes declared after it compared before' do
+    value_class = stub_const('EqualSupportSpecLateValue', Class.new(Sequent::Core::ValueObject) { attrs a: String })
+    expect(value_class.new(a: 'x')).to eq(value_class.new(a: 'x'))
+
+    value_class.attrs b: String
+
+    expect(value_class.new(a: 'x', b: 'y')).not_to eq(value_class.new(a: 'x', b: 'z'))
+    expect(value_class.new(a: 'x', b: 'y').hash).not_to eq(value_class.new(a: 'x', b: 'z').hash)
+  end
 end

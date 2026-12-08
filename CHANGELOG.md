@@ -171,6 +171,15 @@ same API behaves differently), `Deprecated:`, `Feature:` and `Bug:`.
   converting it. See [Storing
   events](https://www.sequent.io/docs/concepts/event.html#storing-events).
 
+- Breaking: loading an event, command or value object from JSON accepts
+  only the JSON form of the type of each attribute, such as an integer
+  for an `Integer`, instead of converting any value (`"7x"` became `7`),
+  and storing an event always compares it with the event as it is
+  loaded. A wrong value or a difference is passed to the new
+  `serialization_error_handler`, which raises by default. See
+  [Serialization
+  errors](https://www.sequent.io/docs/upgrade-guide.html#serialization-errors).
+
 - Breaking: Sequent uses Ruby's `json` gem instead of Oj to serialize
   and load events, commands and snapshots, and `Sequent::Core::Json`
   replaces `Sequent::Core::Oj`. Sequent no longer depends on Oj or sets
@@ -200,6 +209,17 @@ same API behaves differently), `Deprecated:`, `Feature:` and `Bug:`.
   fail with an `ArgumentError`
   when a numeric argument is not made of digits, instead of reading
   `abc` as 0 and `7x` as 7.
+
+- Behaviour: a command keeps a `created_at` passed to `new` instead of
+  replacing it with the current time, the same as an event, and
+  `Command#update` keeps the `created_at` of the command it copies.
+
+- Behaviour: an event created without a `created_at` gets `Sequent.now`,
+  the current time cut off at the `time_precision` it is stored with,
+  instead of `Time.now` with nanoseconds, so the aggregate applies the
+  same time as projectors and a replay see. Use `Sequent.now` for other
+  times you set to the current time. See [Storing
+  events](https://www.sequent.io/docs/concepts/event.html#storing-events).
 
 - Behaviour: `MessageRouter#match_message` returns a frozen empty set
   when no handler matches the message, instead of allocating a new set
@@ -381,12 +401,6 @@ same API behaves differently), `Deprecated:`, `Feature:` and `Bug:`.
   code before, after or around each event an aggregate root applies,
   but not when it is loaded. See [hooks around applying
   events](https://www.sequent.io/docs/concepts/aggregate-root.html#hooks-around-applying-events).
-
-- Feature: set `Sequent.configuration.verify_event_serialization` to
-  fail when an event changes when it is stored, other than by
-  truncating its times, or `event_serialization_error_handler` to
-  report it instead. See [Storing
-  events](https://www.sequent.io/docs/concepts/event.html#storing-events).
 
 - Feature: attributes can be typed with anonymous classes and any other
   type whose `to_s` is not a constant path.

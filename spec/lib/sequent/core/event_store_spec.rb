@@ -12,7 +12,7 @@ describe Sequent::Core::EventStore do
   class MyAggregate < Sequent::Core::AggregateRoot
     enable_snapshots version: 42, default_threshold: 1
 
-    def event = apply(MyEvent, data: 123)
+    def event = apply(MyEvent, data: '123')
 
     on MyEvent do
     end
@@ -1152,7 +1152,8 @@ describe Sequent::Core::EventStore do
     end
 
     it 'publishes the events with the values that are loaded from the event store, like a replay' do
-      commit(event(name: :symbol, count: '4', at: time, payload: {key: :value}))
+      Sequent.configuration.serialization_error_handler = ->(_error) {}
+      commit(event(name: :symbol, count: 4, at: time, payload: {key: :value}))
 
       _, loaded_events = event_store.load_events(aggregate_id)
       expect(published_events).to eq loaded_events
@@ -1290,20 +1291,24 @@ describe Sequent::Core::EventStore do
       end
     end
 
-    context 'when verifying the serialization of events' do
-      before { Sequent.configuration.verify_event_serialization = true }
-
+    context 'verifying the serialization of events' do
       it 'fails when an event changes when it is stored' do
-        expect { commit(event(name: :symbol, count: '4', payload: {key: 'value'}, tags: [:tag])) }
+        expect { commit(event(name: :symbol, count: 4, payload: {key: 'value'}, tags: [:tag])) }
           .to raise_error(Sequent::Core::EventSerializationError) { |error|
             expect(error.message).to include(
               'name: :symbol is stored as "symbol"',
-              'count: "4" is stored as 4',
               "payload: #{{key: 'value'}.inspect} is stored as #{{'key' => 'value'}.inspect}",
               'tags[0]: :tag is stored as "tag"',
             )
             expect(error.message).not_to include('created_at')
           }
+      end
+
+      it 'fails on a value that is stored in the JSON form of another type, before comparing the event' do
+        expect { commit(event(name: 'name', count: '4')) }
+          .to raise_error(Sequent::Core::AttributeTypeError, /SerializedEvent#count: "4" is not a valid Integer/)
+
+        expect(event_store.stream_exists?(aggregate_id)).to be false
       end
 
       it 'stores nothing when an event changes when it is stored, so the sequence number can be used again' do
@@ -1319,9 +1324,9 @@ describe Sequent::Core::EventStore do
         expect(published_events.map(&:name)).to eq ['symbol']
       end
 
-      it 'passes the error to the event serialization error handler instead of failing' do
+      it 'passes the error to the serialization error handler instead of failing' do
         errors = []
-        Sequent.configuration.event_serialization_error_handler = ->(error) { errors << error }
+        Sequent.configuration.serialization_error_handler = ->(error) { errors << error }
         applied = event(name: :symbol, count: 4, payload: {}, tags: [])
 
         expect { commit(applied) }.not_to raise_error
@@ -1364,13 +1369,63 @@ describe Sequent::Core::EventStore do
         expect(stored.at.utc_offset).to eq 3600
       end
 
-      it 'reports the path to a difference in a nested value' do
-        line_class = Class.new(Sequent::Core::ValueObject) { attrs amount: Integer }
-        stub_const('SerializedLine', line_class)
-        stub_const('EventWithLines', Class.new(Sequent::Core::Event) { attrs lines: array(SerializedLine) })
+      context 'with lines' do
+        let(:line_class) { Class.new(Sequent::Core::ValueObject) { attrs amount: Integer, unit: String } }
 
-        expect { commit(EventWithLines.new(aggregate_id:, sequence_number: 1, lines: [line_class.new(amount: '4')])) }
-          .to raise_error(Sequent::Core::EventSerializationError, /lines\[0\]\.amount: "4" is stored as 4/)
+        before do
+          stub_const('SerializedLine', line_class)
+          stub_const('EventWithLines', Class.new(Sequent::Core::Event) { attrs lines: array(SerializedLine) })
+        end
+
+        def event_with_lines(*lines)
+          EventWithLines.new(aggregate_id:, sequence_number: 1, lines: lines.map { |line| line_class.new(**line) })
+        end
+
+        it 'reports the path to a difference in a nested value' do
+          expect { commit(event_with_lines({amount: 4, unit: :kg})) }
+            .to raise_error(Sequent::Core::EventSerializationError, /lines\[0\]\.unit: :kg is stored as "kg"/)
+        end
+
+        it 'does not report a nested value again as a difference after its type error' do
+          errors = []
+          Sequent.configuration.serialization_error_handler = ->(error) { errors << error }
+
+          commit(event_with_lines({amount: 4, unit: 'kg'}, {amount: '5', unit: :kg}))
+
+          expect(errors.map(&:class)).to eq [Sequent::Core::AttributeTypeError, Sequent::Core::EventSerializationError]
+          expect(errors.first).to have_attributes(class_name: 'SerializedLine', attribute_name: 'amount', value: '5')
+          expect(errors.last.differences).to eq ['lines[1].unit: :kg is stored as "kg"']
+        end
+      end
+
+      context 'with a serialization error handler that returns' do
+        let(:errors) { [] }
+
+        before { Sequent.configuration.serialization_error_handler = ->(error) { errors << error } }
+
+        it 'passes both kinds of error to it, which have a common base class' do
+          commit(event(name: :symbol, count: 4, at: time, payload: {}, tags: []))
+          commit(event(sequence_number: 2, name: 'name', count: '4', at: time, payload: {}, tags: []))
+
+          expect(errors).to all(be_a(Sequent::Core::SerializationError))
+          expect(errors.map(&:class))
+            .to eq [Sequent::Core::EventSerializationError, Sequent::Core::AttributeTypeError]
+          expect(published_events.map(&:count)).to eq [4, 4]
+        end
+
+        it 'reports a value that is a type error when it is stored once, as a type error' do
+          commit(event(name: :symbol, count: '4', at: time, payload: {}, tags: []))
+
+          expect(errors.map(&:class)).to eq [Sequent::Core::AttributeTypeError, Sequent::Core::EventSerializationError]
+          expect(errors.first).to have_attributes(attribute_name: 'count', value: '4')
+          expect(errors.last.differences).to eq ['name: :symbol is stored as "symbol"']
+        end
+
+        it 'reports only the type error when nothing else changes' do
+          commit(event(name: 'name', count: '4', at: time, payload: {}, tags: []))
+
+          expect(errors.map(&:class)).to eq [Sequent::Core::AttributeTypeError]
+        end
       end
 
       it 'accepts a value object that is stored in another form when its own equality says it is the same' do

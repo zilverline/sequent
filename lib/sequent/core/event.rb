@@ -21,7 +21,7 @@ module Sequent
         fail 'Missing aggregate_id' unless @aggregate_id
         fail 'Missing sequence_number' unless @sequence_number
 
-        @created_at ||= Time.now
+        @created_at ||= Sequent.now
       end
 
       def payload
