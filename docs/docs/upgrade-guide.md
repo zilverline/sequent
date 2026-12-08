@@ -70,20 +70,22 @@ snapshot cannot be loaded is then loaded from all its events. This also covers s
 old code takes during a rolling deploy. The old snapshots stay until newer snapshots replace them,
 so each load of such an aggregate first reads its old snapshot.
 
-### Attribute types
+### Serialization errors
 
 Sequent 9 loads only the JSON form of the type of an attribute (see [Loading
 events](/docs/concepts/event.html#loading-events)), where Sequent 8 converted any value, so `"7"`
-became `7` for an `Integer`. Events stored with such values fail to load. To find and fix them:
+became `7` for an `Integer`. It also compares every event it stores with the event as it is loaded
+(see [Storing events](/docs/concepts/event.html#storing-events)). Both fail by default: loading an
+event stored with such a value, and storing an event that changes, such as one with a `Symbol` or an
+`Integer` in a `String` attribute. To find and fix them:
 
-1. Set an `attribute_type_error_handler` that reports the `AttributeTypeError` and returns. Sequent
-   then converts the values as Sequent 8 did.
-2. Add an [upcast](/docs/concepts/advanced.html#upcasting) for every error reported to the class it
-   names, converting the stored value to the JSON form of its type.
+1. Set a `serialization_error_handler` that reports the error and returns (see [Serialization
+   errors](/docs/concepts/event.html#serialization-errors)). Sequent then converts the values as
+   Sequent 8 did and stores the events that change.
+2. For every error reported, fix the domain code that applies the wrong value, or add an
+   [upcast](/docs/concepts/advanced.html#upcasting) to the class an `AttributeTypeError` names,
+   converting the stored value to the JSON form of its type.
 3. Remove the handler, so the default raises again.
-
-With the default handler, storing an event with, for instance, an `Integer` in a `String`
-attribute also fails until the code that applies it is fixed.
 
 ### Database connection
 

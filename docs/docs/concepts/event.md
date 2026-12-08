@@ -88,13 +88,10 @@ the AggregateRoot applies the same time that Projectors and a replay see:
 apply InvoicePaid, paid_at: Sequent.now
 ```
 
-Set `Sequent.configuration.verify_event_serialization` in your specs to fail when an Event changes
-when it is stored, other than by truncating its times, so the domain code can be fixed. In
-production you can report the error without failing the command:
-
-```ruby
-config.event_serialization_error_handler = ->(error) { ErrorReporter.report(error) }
-```
+Storing an Event compares it with the Event as it is loaded. When it changes other than by truncating
+its times, such as a `Symbol` in a `String` attribute, a `Sequent::Core::EventSerializationError`
+listing the differences is passed to the [serialization error handler](#serialization-errors), which
+raises it by default and so fails the command. Fix the domain code to apply the values it stores.
 
 Storing an Event fails with an `ArgumentError`, instead of converting a value, when:
 
@@ -137,16 +134,9 @@ Other types, such as `Sequent::Secret` or a class with its own `deserialize_from
 value themselves.
 
 Any other value, such as `"7"` or `""` for an `Integer`, `"true"` for a `Boolean` or `12` for a
-`String`, is passed in a `Sequent::Core::AttributeTypeError` to the `attribute_type_error_handler` of
-the [configuration](configuration.html). The error names the class, the attribute (with the index of
-an item of an `array(type)`, such as `lines[2]`), the value and the type. The default handler raises
-it. A handler that returns, for instance one that reports the error, makes Sequent convert the value
-leniently, as Sequent 8 did: `"7x"` becomes `7`, `""` becomes `nil` and a time that is not ISO 8601
-is parsed in the local time zone.
-
-```ruby
-config.attribute_type_error_handler = ->(error) { ErrorReporter.report(error) }
-```
+`String`, is passed in a `Sequent::Core::AttributeTypeError` to the [serialization error
+handler](#serialization-errors). The error names the class, the attribute (with the index of an item
+of an `array(type)`, such as `lines[2]`), the value and the type. The default handler raises it.
 
 To load a stored value that is not the JSON form of its type, convert it with an
 [upcast](advanced.html#upcasting) on the class the error names:
@@ -160,3 +150,24 @@ class InvoiceSent < Sequent::Event
   end
 end
 ```
+
+## Serialization errors
+
+Both errors, the `EventSerializationError` of [storing an Event](#storing-events) and the
+`AttributeTypeError` of [loading one](#loading-events), are passed to the `serialization_error_handler`
+of the [configuration](configuration.html). Both are a `Sequent::Core::SerializationError`. The default
+handler raises the error. A handler that returns, for instance one that reports the error in
+production, lets Sequent continue: an Event that changes is stored anyway, and a value that is not the
+JSON form of its type is converted leniently, as Sequent 8 did (`"7x"` becomes `7`, `""` becomes `nil`
+and a time that is not ISO 8601 is parsed in the local time zone).
+
+```ruby
+config.serialization_error_handler = ->(error) { ErrorReporter.report(error) }
+```
+
+A handler can tell the errors apart by their class, for instance to raise an `EventSerializationError`
+and only report an `AttributeTypeError`.
+
+When an Event applied with a value of the wrong type, such as `"4"` for an `Integer`, is stored, the
+handler gets the `AttributeTypeError` for it, and the `EventSerializationError` leaves that attribute
+out, so one mistake is reported once.
