@@ -112,11 +112,17 @@ module Sequent
             *streams_with_events.map do |stream, _|
               stream.unique_keys.to_h { |scope, key| [[scope, key], stream.aggregate_id] }
             end,
-          ) do |_key, id_1, id_2|
+          ) do |(scope, key), id_1, id_2|
             if id_1 != id_2
               stream, = streams_with_events.find { |s| s[0].aggregate_id == id_2 }
-              fail Sequent::Core::AggregateKeyNotUniqueError,
-                   "duplicate unique key value for aggregate #{stream.aggregate_type} #{stream.aggregate_id}"
+              fail Sequent::Core::AggregateKeyNotUniqueError.new(
+                "duplicate unique key value for aggregate #{stream.aggregate_type} #{stream.aggregate_id}",
+                aggregate_type: stream.aggregate_type,
+                aggregate_id: stream.aggregate_id,
+                scope: scope.to_sym,
+                key: Sequent::Core::Helpers::UniqueKeys.normalize(key),
+                existing_aggregate_id: id_1,
+              )
             end
           end
 
