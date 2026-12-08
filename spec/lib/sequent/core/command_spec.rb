@@ -124,4 +124,18 @@ describe Sequent::Core::BaseCommand do
       expect(Sequent::Core::Commands.find('String')).to eq nil
     end
   end
+
+  describe '#created_at' do
+    it 'keeps a created_at passed to new' do
+      created_at = Time.at(Rational(1_700_000_000_123, 1_000))
+
+      expect(Sequent::Core::Command.new(aggregate_id: Sequent.new_uuid, created_at:).created_at).to eq(created_at)
+    end
+
+    it 'is Sequent.now when none is passed' do
+      Timecop.freeze(Time.at(Rational(1_700_000_000_123_456_789, 1_000_000_000))) do
+        expect(Sequent::Core::Command.new(aggregate_id: Sequent.new_uuid).created_at).to eq(Sequent.now)
+      end
+    end
+  end
 end

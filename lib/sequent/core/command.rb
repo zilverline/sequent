@@ -34,7 +34,7 @@ module Sequent
 
       def initialize(args = {})
         update_all_attributes args
-        @created_at = Sequent.now
+        @created_at ||= Sequent.now
 
         _run_initialize_callbacks
       end

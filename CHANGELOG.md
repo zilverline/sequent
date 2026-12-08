@@ -201,6 +201,10 @@ same API behaves differently), `Deprecated:`, `Feature:` and `Bug:`.
   when a numeric argument is not made of digits, instead of reading
   `abc` as 0 and `7x` as 7.
 
+- Behaviour: a command keeps a `created_at` passed to `new` instead of
+  replacing it with the current time, the same as an event, and
+  `Command#update` keeps the `created_at` of the command it copies.
+
 - Behaviour: an event created without a `created_at` gets `Sequent.now`,
   the current time cut off at the `time_precision` it is stored with,
   instead of `Time.now` with nanoseconds, so the aggregate applies the
