@@ -201,6 +201,11 @@ same API behaves differently), `Deprecated:`, `Feature:` and `Bug:`.
   when a numeric argument is not made of digits, instead of reading
   `abc` as 0 and `7x` as 7.
 
+- Behaviour: an event created without a `created_at` gets the current
+  time cut off at the `time_precision` it is stored with, instead of
+  with nanoseconds, so the aggregate applies the same time as projectors
+  and a replay see.
+
 - Behaviour: `MessageRouter#match_message` returns a frozen empty set
   when no handler matches the message, instead of allocating a new set
   for every message handler that does not handle a message.

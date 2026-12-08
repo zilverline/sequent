@@ -137,4 +137,12 @@ describe Sequent::Core::Event do
       expect(deserialized_event.created_at).to eq Time.parse('2022-01-01')
     end
   end
+
+  it 'creates created_at at the time precision, so the event equals its stored copy' do
+    event = Sequent::Core::Event.new(aggregate_id: Sequent.new_uuid, sequence_number: 1)
+    store = Object.new.extend(Sequent::Core::Helpers::EventSerialization)
+
+    expect(event.created_at).to eq(event.created_at.floor(Sequent.configuration.time_precision))
+    expect(store.stored_event(event)).to eq(event)
+  end
 end
