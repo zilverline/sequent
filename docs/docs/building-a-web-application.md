@@ -192,17 +192,6 @@ after do
 end
 ```
 
-If you are using the multiple db feature and have more than one role for your database, you need to clear the connection
-for each role:
-
-```ruby
-after do
-  Sequent::ApplicationRecord.connection_handler.all_connection_pools.map(&:role).each do |role|
-    Sequent::ApplicationRecord.connection_handler.clear_active_connections!(role)
-  end
-end
-```
-
 Restart your web application if it's running.
 
 ### Final test
