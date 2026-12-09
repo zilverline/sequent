@@ -51,4 +51,20 @@ RSpec.describe RuboCop::Cop::Sequent::TimeNow, :config do
       Foo::Time.now
     RUBY
   end
+
+  it 'flags a time relative to the wall clock' do
+    expect_offense(<<~RUBY)
+      deadline = timeout.from_now
+                 ^^^^^^^^^^^^^^^^ #{format(described_class::MSG_RELATIVE, 'timeout.from_now')}
+      cutoff = 1.hour.ago
+               ^^^^^^^^^^ #{format(described_class::MSG_RELATIVE, '1.hour.ago')}
+    RUBY
+  end
+
+  it 'accepts a deadline on the monotonic clock and a time relative to a given time' do
+    expect_no_offenses(<<~RUBY)
+      deadline = Sequent::Util::Deadline.in(timeout)
+      cutoff = 1.hour.ago(Sequent.now)
+    RUBY
+  end
 end

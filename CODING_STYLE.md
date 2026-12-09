@@ -28,9 +28,10 @@ and similar; disable it inline only where leniency is the documented behaviour, 
 
 Set a time that ends up in an event or command to `Sequent.now`. It is `Time.now` cut off at the `time_precision`
 events are stored with, so the aggregate applies the same time that projectors see later. Measure a duration with
-`Process.clock_gettime(Process::CLOCK_MONOTONIC)`, since `Time.now` follows adjustments of the system clock. The
-`Sequent/TimeNow` cop in `cops/` flags `Time.now`, `Date.today` and their variants in `lib/`; other stored times in
-`lib/`, such as those of the snapshot bookkeeping, use `Sequent.now` too.
+`Process.clock_gettime(Process::CLOCK_MONOTONIC)`, since `Time.now` follows adjustments of the system clock, and set a
+deadline with `Sequent::Util::Deadline.in(duration)` rather than `duration.from_now`. The `Sequent/TimeNow` cop in
+`cops/` flags `Time.now`, `Date.today`, `from_now`, `ago` and their variants in `lib/`; other stored times in `lib/`,
+such as those of the snapshot bookkeeping, use `Sequent.now` too.
 
 ### Errors
 

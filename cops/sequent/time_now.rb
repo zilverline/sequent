@@ -21,10 +21,19 @@ module RuboCop
       #   # good
       #   Sequent.now
       #   Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      #
+      #   # bad
+      #   timeout.from_now
+      #   1.hour.ago
+      #
+      #   # good
+      #   Sequent::Util::Deadline.in(timeout)
       class TimeNow < Base
         MSG = 'Use `Sequent.now` instead of `%s` for times stored in events, commands or the event store, ' \
               'or `Process.clock_gettime(Process::CLOCK_MONOTONIC)` for durations.'
-        RESTRICT_ON_SEND = %i[now current today].freeze
+        MSG_RELATIVE = '`%s` reads the wall clock. Use `Sequent::Util::Deadline` for a deadline, or compute the ' \
+                       'time from `Sequent.now`.'
+        RESTRICT_ON_SEND = %i[now current today from_now ago].freeze
 
         # @!method wall_clock?(node)
         def_node_matcher :wall_clock?, <<~PATTERN
@@ -35,10 +44,17 @@ module RuboCop
           }
         PATTERN
 
-        def on_send(node)
-          return unless wall_clock?(node)
+        # @!method relative_to_wall_clock?(node)
+        def_node_matcher :relative_to_wall_clock?, <<~PATTERN
+          (send !nil? {:from_now :ago})
+        PATTERN
 
-          add_offense(node, message: format(MSG, node.source))
+        def on_send(node)
+          if wall_clock?(node)
+            add_offense(node, message: format(MSG, node.source))
+          elsif relative_to_wall_clock?(node)
+            add_offense(node, message: format(MSG_RELATIVE, node.source))
+          end
         end
       end
     end

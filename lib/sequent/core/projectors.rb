@@ -123,7 +123,7 @@ module Sequent
         )
           return if rows.empty?
 
-          stop_trying_at = total_lock_timeout.from_now
+          stop_trying_at = Sequent::Util::Deadline.in(total_lock_timeout)
           begin
             transaction_provider.transaction(requires_new: true) do
               # Only try to lock for a short time to avoid blocking running projectors if the lock is already
@@ -134,7 +134,7 @@ module Sequent
               end
             end
           rescue ActiveRecord::LockWaitTimeout
-            retry if stop_trying_at.future?
+            retry unless stop_trying_at.passed?
             raise
           end
         end
