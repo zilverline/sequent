@@ -259,7 +259,7 @@ module Sequent
             expected.instance_variable_get(ivar),
             actual.instance_variable_get(ivar),
             ivar.to_s[1..],
-            secret: secret_attribute?(expected.class, ivar),
+            declared_type(expected.class, ivar),
           )
         end
         return if differences.empty?
@@ -270,26 +270,50 @@ module Sequent
         STRING
       end
 
-      def self.value_differences(expected, actual, path, secret: false)
+      # The declared type is carried down so that a Secret stays filtered when an expected value of another type,
+      # such as a Hash for a value object, takes its place.
+      def self.value_differences(expected, actual, path, type)
         return [] if Sequent::Core::Helpers::EqualSupport.strictly_equal?(expected, actual)
+        return [filtered_difference(expected, actual, path)] if type == Sequent::Core::Helpers::Secret
 
-        if secret || [expected, actual].any?(Sequent::Core::Helpers::Secret)
-          filtered = Sequent::Core::Helpers::StringSupport::FILTERED
-          return ["#{path}: expected #{expected.class} #{filtered}, got #{actual.class} #{filtered}"]
+        nested = expected.instance_of?(actual.class) ? nested_differences(expected, actual, path, type) : []
+        return nested if nested.present?
+        if secret_type?(type) || contains_secret?(expected) || contains_secret?(actual)
+          return [filtered_difference(expected, actual, path)]
         end
 
-        nested = expected.instance_of?(actual.class) ? nested_differences(expected, actual, path) : []
-        nested.presence ||
-          ["#{path}: expected #{expected.class} #{expected.inspect}, got #{actual.class} #{actual.inspect}"]
+        ["#{path}: expected #{expected.class} #{expected.inspect}, got #{actual.class} #{actual.inspect}"]
       end
 
-      def self.secret_attribute?(klass, ivar)
-        type = klass.types[ivar.to_s[1..].to_sym]
-        type = type.item_type if type.is_a?(Sequent::Core::Helpers::ArrayWithType)
-        type == Sequent::Core::Helpers::Secret
+      def self.filtered_difference(expected, actual, path)
+        filtered = Sequent::Core::Helpers::StringSupport::FILTERED
+        "#{path}: expected #{expected.class} #{filtered}, got #{actual.class} #{filtered}"
       end
 
-      def self.nested_differences(expected, actual, path)
+      def self.declared_type(klass, ivar)
+        klass.types[ivar.to_s[1..].to_sym] if klass.respond_to?(:types)
+      end
+
+      def self.secret_type?(type, seen = Set.new)
+        return true if type == Sequent::Core::Helpers::Secret
+        return secret_type?(type.item_type, seen) if type.is_a?(Sequent::Core::Helpers::ArrayWithType)
+        return false unless type.is_a?(Class) && type.respond_to?(:types) && seen.add?(type)
+
+        type.types.values.any? { |attribute_type| secret_type?(attribute_type, seen) }
+      end
+
+      def self.contains_secret?(value)
+        case value
+        when Sequent::Core::Helpers::Secret then true
+        when Array then value.any? { |item| contains_secret?(item) }
+        when Hash then value.values.any? { |item| contains_secret?(item) }
+        when Sequent::Core::Helpers::EqualSupport
+          value.class.attribute_ivars.any? { |ivar| contains_secret?(value.instance_variable_get(ivar)) }
+        else false
+        end
+      end
+
+      def self.nested_differences(expected, actual, path, type)
         case expected
         when Sequent::Core::Helpers::EqualSupport
           expected.class.attribute_ivars.flat_map do |ivar|
@@ -297,25 +321,31 @@ module Sequent
               expected.instance_variable_get(ivar),
               actual.instance_variable_get(ivar),
               "#{path}.#{ivar.to_s[1..]}",
-              secret: secret_attribute?(expected.class, ivar),
+              declared_type(expected.class, ivar),
             )
           end
         when Hash
           return [] unless expected.size == actual.size && expected.keys.all? { |key| actual.key?(key) }
 
-          expected.flat_map { |key, value| value_differences(value, actual[key], "#{path}[#{key.inspect}]") }
+          expected.flat_map { |key, value| value_differences(value, actual[key], "#{path}[#{key.inspect}]", nil) }
         when Array
           return [] unless expected.size == actual.size
 
+          item_type = type.item_type if type.is_a?(Sequent::Core::Helpers::ArrayWithType)
           expected.zip(actual).each_with_index.flat_map do |(value, other), index|
-            value_differences(value, other, "#{path}[#{index}]")
+            value_differences(value, other, "#{path}[#{index}]", item_type)
           end
         else
           []
         end
       end
 
-      private_class_method :value_differences, :secret_attribute?, :nested_differences
+      private_class_method :value_differences,
+                           :filtered_difference,
+                           :declared_type,
+                           :secret_type?,
+                           :contains_secret?,
+                           :nested_differences
 
       private
 

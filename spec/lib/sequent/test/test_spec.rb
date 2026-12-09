@@ -77,10 +77,21 @@ describe 'Test Helpers' do
   end
 
   describe 'strict comparison of secret attributes' do
-    let(:secret_event_class) { Class.new(Sequent::Event) { attrs password: Sequent::Secret, logins: array(Sequent::Secret) } }
+    let(:secret_event_class) do
+      Class.new(Sequent::Event) do
+        attrs password: Sequent::Secret, logins: array(Sequent::Secret), keyrings: array(array(Sequent::Secret))
+      end
+    end
 
     def secret_event(**attributes)
-      secret_event_class.new(aggregate_id: '1', sequence_number: 1, password: nil, logins: nil, **attributes)
+      secret_event_class.new(
+        aggregate_id: '1',
+        sequence_number: 1,
+        password: nil,
+        logins: nil,
+        keyrings: nil,
+        **attributes,
+      )
     end
 
     def strict_difference(expected, actual)
@@ -106,9 +117,20 @@ describe 'Test Helpers' do
       )
 
       expect(message).to include('password: expected String [FILTERED], got Sequent::Core::Helpers::Secret [FILTERED]')
-      expect(message).to include('logins: expected Array [FILTERED], got Array [FILTERED]')
+      expect(message).to include('logins[0]: expected String [FILTERED], got Sequent::Core::Helpers::Secret [FILTERED]')
       expect(message).not_to include('hunter2')
       expect(message).not_to include('swordfish')
+    end
+
+    it 'does not show secrets in nested arrays' do
+      array_subclass = Class.new(Array)
+      message = strict_difference(
+        secret_event(keyrings: array_subclass.new([[Sequent::Secret.new('hunter2')]])),
+        secret_event(keyrings: [[Sequent::Secret.new('hunter2')]]),
+      )
+
+      expect(message).to include('keyrings: expected')
+      expect(message).not_to include('hunter2')
     end
   end
 
