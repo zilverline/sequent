@@ -36,7 +36,7 @@ module Sequent
               bundle exec rake sequent:db:migrate
 
             Run the example specs:
-              SEQUENT_ENV=test bundle exec rake sequent:db:create
+              SEQUENT_ENV=test bundle exec rake sequent:db:migrate
               bundle exec rspec spec
 
             To generate new aggregates use:
