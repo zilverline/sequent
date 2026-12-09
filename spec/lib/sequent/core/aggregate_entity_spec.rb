@@ -503,7 +503,11 @@ describe Sequent::Core::AggregateEntity do
     end
 
     it 'fails for an event without the id attribute' do
-      expect { line.apply_event_without_line_id }.to raise_error(/InvoiceCreated has no attribute line_id/)
+      expect { line.apply_event_without_line_id }
+        .to raise_error(
+          Sequent::Core::Helpers::AttributeSupport::UnknownAttributeError,
+          /InvoiceCreated does not specify attrs: line_id/,
+        )
     end
 
     it 'supports apply_if_changed' do

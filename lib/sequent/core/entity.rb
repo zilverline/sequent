@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require 'active_support/core_ext/module/introspection'
 require_relative 'helpers/message_handler'
 require_relative 'helpers/autoset_attributes'
 require_relative 'helpers/apply_if_changed'
@@ -110,8 +111,7 @@ module Sequent
         def scopes(name)
           return [Object] if name.start_with?('::') || declarer.name.nil?
 
-          parts = declarer.name.split('::')
-          parts.size.downto(1).map { |size| Object.const_get(parts.take(size).join('::')) } + [Object]
+          [declarer, *declarer.module_parents]
         end
       end
 

@@ -13,12 +13,11 @@ module Sequent
 
       def initialize(root_class)
         @root_class = root_class
-        @entity_classes = []
         @declarations = {}
         collect(root_class)
-        check!
-        @entity_classes.freeze
         @declarations.freeze
+        @entity_classes = @declarations.keys.freeze
+        check!
       end
 
       def contains?(entity_class)
@@ -35,14 +34,12 @@ module Sequent
       def collect(declarer)
         declarer.child_declarations.each do |declaration|
           entity_class = declaration.entity_class
+          collected = @declarations.key?(entity_class)
           by_declarer = (@declarations[entity_class] ||= {})
           fail "#{declarer} declares #{entity_class} as children more than once" if by_declarer.key?(declarer)
 
           by_declarer[declarer] = declaration
-          next if @entity_classes.include?(entity_class)
-
-          @entity_classes << entity_class
-          collect(entity_class)
+          collect(entity_class) unless collected
         end
       end
 
@@ -85,14 +82,12 @@ module Sequent
         # Resolves and checks the +children+ and +child+ declarations of this aggregate root and its
         # entities. This happens on first use, so calling it is only needed to check them earlier.
         #
-        def entity_configuration
-          @entity_configuration ||= EntityConfiguration.new(self)
+        def check_entities!
+          entity_configuration
         end
 
-        alias check_entities! entity_configuration
-
-        def contains_entity?(entity_class)
-          entity_configuration.contains?(entity_class)
+        def entity_configuration # :nodoc:
+          @entity_configuration ||= EntityConfiguration.new(self)
         end
       end
 
@@ -118,7 +113,9 @@ module Sequent
       #
       def add_entity(entity_class, id, &block)
         fail "#{self} can only add an entity while it handles an event" unless handling_event?
-        fail "#{self.class} does not contain #{entity_class}" unless self.class.contains_entity?(entity_class)
+        unless self.class.entity_configuration.contains?(entity_class)
+          fail "#{self.class} does not contain #{entity_class}"
+        end
         fail "#{self} already has an entity #{id}" if sequent_entities.key?(id)
 
         entity = entity_class.allocate
@@ -201,12 +198,7 @@ module Sequent
         if entity_class.creates?(event)
           fail "#{self} already has an entity #{id}" if sequent_entities.key?(id)
 
-          entity = if applying_entity.instance_of?(entity_class) && applying_entity.aggregate_root.equal?(self) &&
-                      applying_entity.id == id
-                     applying_entity
-                   else
-                     entity_class.allocate
-                   end
+          entity = applying_entity.instance_of?(entity_class) ? applying_entity : entity_class.allocate
           entity.__send__(:attach, self, id)
           sequent_entities[id] = entity
         else
@@ -403,7 +395,7 @@ module Sequent
       protected
 
       def apply(event_class, params = {})
-        unless aggregate_root.class.contains_entity?(self.class)
+        unless aggregate_root.class.entity_configuration.contains?(self.class)
           fail "#{aggregate_root.class} does not contain #{self.class}"
         end
         if !attached? && !self.class.created_by.include?(event_class)
@@ -414,14 +406,9 @@ module Sequent
           fail "#{self} is removed from #{aggregate_root} and cannot apply #{event_class}"
         end
 
-        id_attribute = self.class.entity_id_attribute
-        unless event_class.types.key?(id_attribute)
-          fail "#{event_class} has no attribute #{id_attribute} to route it to #{self}"
-        end
-
         event = event_class.new(
           params.merge(
-            id_attribute => id,
+            self.class.entity_id_attribute => id,
             aggregate_id: aggregate_root.id,
             sequence_number: aggregate_root.sequence_number,
           ),
