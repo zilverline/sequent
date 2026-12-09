@@ -203,7 +203,7 @@ module Sequent
 
       def take_snapshot
         fail "snapshots not supported by #{self.class}" unless self.class.snapshots_enabled?
-        fail "#{self} cannot take a snapshot while it handles an event" if handling_event?
+        fail "#{self} cannot take a snapshot while it handles an event" if sequent_handling_event?
 
         build_event SnapshotEvent,
                     snapshot_version: self.class.snapshot_version,
@@ -211,7 +211,7 @@ module Sequent
       end
 
       def apply_event(event)
-        handling_event do
+        sequent_handling_event do
           applying_entity = take_applying_entity
           sequent_entity_registry&.route(event, applying_entity)
           handle_message(event)
@@ -260,7 +260,7 @@ module Sequent
         registry = sequent_entity_registry
         return registry.add(entity_class, id, &) if registry
 
-        fail "#{self} can only add an entity while it handles an event" unless handling_event?
+        fail "#{self} can only add an entity while it handles an event" unless sequent_handling_event?
 
         fail "#{self.class} does not contain #{entity_class}"
       end
@@ -273,7 +273,7 @@ module Sequent
         registry = sequent_entity_registry
         return registry.remove(id) if registry
 
-        fail "#{self} can only remove an entity while it handles an event" unless handling_event?
+        fail "#{self} can only remove an entity while it handles an event" unless sequent_handling_event?
 
         fail "#{self} has no entity #{id} to remove"
       end
@@ -287,15 +287,15 @@ module Sequent
       end
 
       # Not kept while no event is handled, so a snapshot does not contain it.
-      def handling_event
-        handling = handling_event?
+      def sequent_handling_event
+        handling = sequent_handling_event?
         @sequent_handling_event = true
         yield
       ensure
-        remove_instance_variable(:@sequent_handling_event) if !handling && handling_event?
+        remove_instance_variable(:@sequent_handling_event) if !handling && sequent_handling_event?
       end
 
-      def handling_event?
+      def sequent_handling_event?
         instance_variable_defined?(:@sequent_handling_event)
       end
 

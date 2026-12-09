@@ -339,7 +339,7 @@ module Sequent
         end
 
         def handling_event?
-          @aggregate_root.__send__(:handling_event?)
+          @aggregate_root.__send__(:sequent_handling_event?)
         end
 
         def parent_id_of(parent)

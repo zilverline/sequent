@@ -797,7 +797,7 @@ describe Sequent::Core::AggregateEntity do
 
   context 'adding and removing entities while an event is handled' do
     def while_handling_event(aggregate, &)
-      aggregate.__send__(:handling_event, &)
+      aggregate.__send__(:sequent_handling_event, &)
     end
 
     def expect_lines_set(restored)
@@ -1035,7 +1035,7 @@ describe Sequent::Core::AggregateEntity do
 
     it 'has no registry, so its snapshot does not contain one' do
       counter.count
-      counter.__send__(:handling_event) do
+      counter.__send__(:sequent_handling_event) do
         expect { counter.__send__(:add_entity, AggregateEntitySpec::Line, 'line-1') }
           .to raise_error('AggregateEntitySpec::Counter does not contain AggregateEntitySpec::Line')
         expect { counter.__send__(:remove_entity, 'line-1') }.to raise_error(/has no entity line-1 to remove/)
@@ -1055,7 +1055,7 @@ describe Sequent::Core::AggregateEntity do
     end
 
     it 'cannot take a snapshot while it handles an event' do
-      counter.__send__(:handling_event) do
+      counter.__send__(:sequent_handling_event) do
         expect { counter.take_snapshot }.to raise_error(/cannot take a snapshot while it handles an event/)
       end
     end
