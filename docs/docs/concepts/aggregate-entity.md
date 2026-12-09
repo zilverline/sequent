@@ -234,11 +234,10 @@ After that an entity added this way is like any other: it applies and handles it
 
 ## Invariants
 
-An entity can override `invariants!` to raise when its state is invalid, like an
-[AggregateRoot](aggregate-root.html#checking-invariants). The AggregateRepository checks the
-children of an entity before the entity, and the aggregate root last, so an entity can rely on its
-children being valid, and the aggregate root on all its entities. Children of the same class are
-checked in the order they were added to their parent.
+An entity can override `invariants!`, like an [AggregateRoot](aggregate-root.html#checking-invariants).
+`check_invariants!` checks the children of an entity before the entity and the aggregate root last,
+so each can rely on its children being valid. Children of the same class are checked in the order
+they were added to their parent.
 
 ## Hooks around applying events
 
@@ -249,67 +248,28 @@ event is applied, not when the aggregate is loaded.
 
 ## Snapshots
 
-Entities are part of the state of the aggregate root, so a [snapshot](snapshotting.html) contains
-them. A change to the state of an entity changes the snapshot format just like a change to the
-aggregate root does, and requires a new snapshot `version`.
+A [snapshot](snapshotting.html#versioned-snapshots) of the aggregate root contains its entities, so a
+change to the state of an entity needs a new snapshot version, like a change to the aggregate root.
 
 ## Grouping an aggregate in a module
 
-A module named after the aggregate, in the plural, can hold its aggregate root, entities, events
-and commands. The module is then the namespace of the aggregate:
+A module can hold the aggregate root, its entities, events and commands:
 
 ```ruby
-# invoices/invoice.rb
 module Invoices
   class Invoice < Sequent::AggregateRoot
     children :lines, 'Line'
   end
-end
 
-# invoices/line.rb
-module Invoices
   class Line < Sequent::AggregateEntity
-    children :discounts, 'Discount'
   end
   private_constant :Line
 end
-
-# invoices/discount.rb
-module Invoices
-  class Discount < Sequent::AggregateEntity
-  end
-  private_constant :Discount
-end
-
-# invoices/events.rb
-module Invoices
-  class LineAdded < Sequent::Event
-    attrs line_id: String, amount: Integer
-  end
-end
-
-# invoices/commands.rb
-module Invoices
-  class AddLine < Sequent::Command
-    attrs line_id: String, amount: Integer
-  end
-end
 ```
 
-- The aggregate root keeps the name of the aggregate, `Invoices::Invoice`, so logs, errors and
-  `load_aggregate(id, Invoices::Invoice)` name it.
-- A module can be reopened in any order, so the files have no load order. They need no
-  `require_relative` between them, with Zeitwerk or with a plain `Dir.glob`.
-- Write `module Invoices` with the classes inside it, not `class Invoices::Line`. The short form
-  leaves `Invoices` out of the lexical scope, so the classes cannot refer to each other by their
-  short names.
-- `children :lines, 'Line'` in `Invoices::Invoice` resolves `'Line'` to `Invoices::Line`, because a
-  name is resolved in the namespaces around the declaring class.
-- `private_constant :Line` stops code outside `Invoices` from referring to `Invoices::Line`: it
-  raises a `NameError`. That code can still use the entities the aggregate root returns, like
-  `invoice.lines`. Inside the module, `Line` works as usual: `children` finds it by name or by class,
-  and snapshots contain its instances.
-- Keep the events and commands public. Projectors, workflows and other code refer to them.
-- The event store stores the full class names: `Invoices::Invoice` as the aggregate type and
-  `Invoices::LineAdded` as the event type. Moving an existing aggregate or event into a module
-  renames a stored type, and the events and aggregates already stored keep the old name.
+`children` resolves `'Line'` in the namespaces around the declaring class, so it finds
+`Invoices::Line`. `private_constant` keeps the entities out of reach of code outside the module,
+which still uses the entities the aggregate root returns. Keep the events and commands public:
+projectors, workflows and other code refer to them. The event store stores the full class names,
+like `Invoices::LineAdded`, so moving an existing aggregate or event into a module renames a stored
+type.

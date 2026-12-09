@@ -400,7 +400,8 @@ same API behaves differently), `Deprecated:`, `Feature:` and `Bug:`.
 
 - Feature: the `AggregateRepository` calls `invariants!` on an aggregate
   after loading it and before committing its events, first on each of
-  its entities and then on the aggregate root, through
+  its entities, children before their parent, and then on the
+  aggregate root, through
   `check_invariants!`. An aggregate overrides it to check its state,
   and the `aggregate_invariant_violation_handler` setting decides what
   happens when it raises. See [Checking
@@ -461,19 +462,12 @@ same API behaves differently), `Deprecated:`, `Feature:` and `Bug:`.
   applies, but not when it is loaded. See [hooks around applying
   events](https://www.sequent.io/docs/concepts/aggregate-root.html#hooks-around-applying-events).
 
-- Feature: entities inside an aggregate can apply their own events by
-  inheriting from `Sequent::AggregateEntity`. The aggregate root and its
-  entities declare their children with `children` and `child`, by class
-  or by name, so the classes can be defined in any order. The aggregate
-  root keeps its entities by their id, stores their events and routes
-  the events back to them when it is loaded, and includes them in its
-  snapshot. An entity can move to another parent. `created_by` and
-  `removed_by` take one event class or a list, so an entity can get a
-  new creating or removing event while the old one stays in its
-  history. While an event is handled, `add_entity` and `remove_entity`
-  add and remove entities without events of their own, for entities
-  that events of the aggregate root held before, or when aggregates are
-  merged. See
+- Feature: entities inside an aggregate apply their own events by
+  inheriting from `Sequent::AggregateEntity`, declared with `children`
+  and `child`. `created_by` and `removed_by` take one event class or a
+  list. `add_entity` and `remove_entity` add and remove entities from a
+  handler. `check_invariants!` checks the children of an entity before
+  the entity. See
   [AggregateEntity](https://www.sequent.io/docs/concepts/aggregate-entity.html).
 
 - Feature: attributes can be typed with anonymous classes and any other
