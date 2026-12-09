@@ -165,6 +165,27 @@ event stored with such a value, and storing an event that changes, such as one w
    converting the stored value to the JSON form of its type.
 3. Remove the handler, so the default raises again.
 
+### Expected events in specs
+
+`then_events` of `CommandHandlerHelpers` and `WorkflowHelpers` compares an expected event with the
+stored one strictly, as `==` does, after comparing their JSON. A spec whose expected event holds a
+value with the same JSON but another type or precision now fails, naming each such attribute:
+
+```
+event 1 (PostPublished) does not match strictly:
+  publication_date: expected String "2026-01-02", got Date #<Date: 2026-01-02 ((2461043j,0s,0n),+0s,2299161j)>
+```
+
+Build expected events with the types their attributes declare, the same values the aggregate
+applies: a `Date` instead of its string, a value object such as a money amount instead of a number
+or a hash, and a `String` instead of a `Symbol`. Set times from `Sequent.now`, which cuts them off
+at the `time_precision` events are stored with, rather than from `Time.now`.
+
+`CommandHandlerHelpers` loads the stored events from their JSON, so they always hold the declared
+types: the comparison finds loose expected events, not loose values that the aggregate applied.
+Storing an event with such a value fails on its own (see [Serialization
+errors](#serialization-errors)).
+
 ### Database connection
 
 Sequent no longer connects to the database itself. Rails does this for you, and with Sinatra the

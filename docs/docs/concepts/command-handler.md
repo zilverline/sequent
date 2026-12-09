@@ -78,3 +78,9 @@ it 'creates a user' do
   then_events UserCreated
 end
 ```
+
+`then_events` takes an event class, an expected event or an RSpec matcher for each stored event. An
+expected event must have the same attributes as the stored one, apart from `aggregate_id`,
+`sequence_number` and `created_at`, compared strictly as `==` does: a `String` for a `Date`
+attribute, or a time with more digits than the `time_precision`, fails. See [Expected events in
+specs](/docs/upgrade-guide.html#expected-events-in-specs).

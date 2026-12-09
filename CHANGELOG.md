@@ -169,6 +169,15 @@ same API behaves differently), `Deprecated:`, `Feature:` and `Bug:`.
   and comparisons in specs. See
   [Equality](https://www.sequent.io/docs/concepts/value-object.html#equality).
 
+- Breaking: `then_events` of `CommandHandlerHelpers` and
+  `WorkflowHelpers` compares an expected event strictly with the stored
+  one, so a spec fails when an expected attribute has another type or
+  precision than the event stores, such as a `String` for a `Date`, a
+  `Symbol` for a `String`, or a time with more digits than the
+  `time_precision`. The message names each differing attribute. Build
+  expected events with the declared types, see [Expected events in
+  specs](https://www.sequent.io/docs/upgrade-guide.html#expected-events-in-specs).
+
 - Breaking: a time precision beyond microseconds is not supported, since
   PostgreSQL keeps times to the microsecond. Setting
   `Sequent.configuration.time_precision` above 6 fails, and so does

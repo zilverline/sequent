@@ -143,7 +143,7 @@ Add the following test case to the `PostCommandHandler` tests in `spec/lib/post/
 
     when_command PublishPost.new(aggregate_id: aggregate_id, publication_date: Date.current.to_s)
     then_events(
-      PostPublished.new(aggregate_id: aggregate_id, sequence_number: 1, publication_date: Date.current.to_s)
+      PostPublished.new(aggregate_id: aggregate_id, sequence_number: 1, publication_date: Date.current)
     )
   end
 ```
@@ -157,7 +157,7 @@ Let's add a `PublishPost` command to `lib/post/commands.rb`. The command will lo
 
 ```ruby
 class PublishPost < Sequent::Command
-  attrs publication_date: DateTime
+  attrs publication_date: Date
   validates_presence_of :publication_date
 end
 ```
