@@ -162,6 +162,9 @@ Lint/UriEscapeUnescape:
 Lint/UselessNumericOperation:
   Enabled: true
 
+Lint/NumberConversion:
+  Enabled: true # "7x".to_i is 7: a malformed value must fail instead of silently becoming another one
+
 Lint/SuppressedException:
   AllowComments: true
 

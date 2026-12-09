@@ -17,13 +17,13 @@ end
 
 class Integer
   def self.deserialize_from_json(value)
-    value.blank? ? nil : value.to_i
+    value.blank? ? nil : value.to_i # rubocop:disable Lint/NumberConversion -- the lenient fallback of AttributeTypes
   end
 end
 
 class Float
   def self.deserialize_from_json(value)
-    value.blank? ? nil : value.to_f
+    value.blank? ? nil : value.to_f # rubocop:disable Lint/NumberConversion -- the lenient fallback of AttributeTypes
   end
 end
 

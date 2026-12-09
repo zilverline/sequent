@@ -87,7 +87,7 @@ module Sequent
       end
 
       def order_by_version_desc(migrations)
-        migrations.sort_by { |m| m.version.to_i }
+        migrations.sort_by { |m| Integer(m.version, 10) }
           .reverse
       end
 

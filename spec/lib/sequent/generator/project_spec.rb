@@ -101,7 +101,7 @@ describe Sequent::Generator::Project do
       SCRIPT
 
       # rubocop:disable-next Style/SpecialGlobalVars
-      expect($?.to_i).to eq(0)
+      expect($?).to be_success
     end
   end
 end
