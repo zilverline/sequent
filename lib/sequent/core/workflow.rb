@@ -13,17 +13,17 @@ module Sequent
         attr_accessor :abstract_class, :skip_autoregister
       end
 
-      def self.on(*, **, &)
+      def self.on(*args, **opts, &block)
         decorated_block = ->(event) do
           begin
             old_event = CurrentEvent.current
             CurrentEvent.current = event
-            instance_exec(event, &)
+            instance_exec(event, &block)
           ensure
             CurrentEvent.current = old_event
           end
         end
-        super(*, **, &decorated_block)
+        super(*args, **opts, &decorated_block)
       end
 
       def execute_commands(*commands)
@@ -37,8 +37,8 @@ module Sequent
       # back when there is an exception. Useful if your background
       # jobs processor is not using the same database connection
       # to enqueue jobs.
-      def after_commit(ignore_errors: false, &)
-        Sequent.configuration.transaction_provider.after_commit(&)
+      def after_commit(ignore_errors: false, &block)
+        Sequent.configuration.transaction_provider.after_commit(&block)
       rescue StandardError => e
         if ignore_errors
           Sequent.logger.warn("An exception was raised in an after_commit hook: #{e}, #{e.inspect}")

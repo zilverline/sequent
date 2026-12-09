@@ -44,9 +44,9 @@ module Sequent
         end
 
         # rubocop:disable-next Style/MissingRespondToMissing
-        def method_missing(name, *args, &)
+        def method_missing(name, *args, &block)
           args = prepare_arguments(args)
-          @events << FactoryBot.build(name, *args, &)
+          @events << FactoryBot.build(name, *args, &block)
         end
 
         private
@@ -67,8 +67,8 @@ module Sequent
         builder.events
       end
 
-      def given_stream_for(aggregate_id:, &)
-        given_events(*event_stream(aggregate_id: aggregate_id, &))
+      def given_stream_for(aggregate_id:, &block)
+        given_events(*event_stream(aggregate_id: aggregate_id, &block))
       end
 
       def self.included(_spec)

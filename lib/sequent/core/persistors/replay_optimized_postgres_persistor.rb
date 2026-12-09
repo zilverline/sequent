@@ -235,13 +235,13 @@ module Sequent
           array_of_value_hashes.each { |values| create_record(record_class, values) }
         end
 
-        def create_or_update_record(record_class, values, created_at = nil, &)
+        def create_or_update_record(record_class, values, created_at = nil, &block)
           record = get_record(record_class, values)
           if record
             track_updated_columns(record_class, record) { yield record } if block_given?
           else
             values = values.merge(created_at:) if created_at && record_class.column_names.include?('created_at')
-            record = create_record(record_class, values, &)
+            record = create_record(record_class, values, &block)
           end
           @record_index[record_class].update(record)
           record

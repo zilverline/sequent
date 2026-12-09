@@ -658,8 +658,8 @@ describe Sequent::Migrations::ProjectorsReplayer do
       DDL
     end
 
-    def digests(**)
-      subject.send(:ddl_digests, dump(**))
+    def digests(**options)
+      subject.send(:ddl_digests, dump(**options))
     end
 
     it 'changes the digest of a table when only a blank line in a multiline literal changes' do

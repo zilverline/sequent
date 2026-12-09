@@ -31,20 +31,20 @@ module Sequent
 
         ##
         # Allows writing the records of projections in the block, except while executing commands.
-        def allow(&)
-          with_state(:allowed, &)
+        def allow(&block)
+          with_state(:allowed, &block)
         end
 
         ##
         # Forbids writing the records of projections in the block, except for projectors.
-        def forbid(&)
-          with_state(:forbidden, &)
+        def forbid(&block)
+          with_state(:forbidden, &block)
         end
 
         ##
         # Allows writing the records of projections in the block, for a projector writing its projection.
-        def during_projection(&)
-          with_state(:projection, &)
+        def during_projection(&block)
+          with_state(:projection, &block)
         end
 
         ##
