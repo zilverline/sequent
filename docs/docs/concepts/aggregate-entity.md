@@ -182,6 +182,56 @@ an instance of a class that declares the entity as `children` or `child`, which 
 a parent is the aggregate root, and it must not be the entity or one of its children. An entity with
 children cannot be removed.
 
+## Adding and removing entities from a handler
+
+Usually every entity is created and removed by events of its own. Sometimes one event holds the
+state of several entities:
+
+- An aggregate that existed before it had entities kept them in events of the aggregate root, like
+  `LinesSet lines: [...]`.
+- When two aggregates are merged, one event carries the whole state of the other.
+
+A handler can then add and remove the entities itself with `add_entity` and `remove_entity`. Both
+are available in the handlers of the aggregate root and of its entities:
+
+```ruby
+class LineValue < Sequent::ValueObject
+  attrs line_id: String, amount: Integer
+end
+
+class LinesSet < Sequent::Event
+  attrs lines: array(LineValue)
+end
+
+class Invoice < Sequent::AggregateRoot
+  children :lines, 'InvoiceLine'
+
+  on LinesSet do |event|
+    lines.ids.each { |line_id| remove_entity(line_id) }
+    event.lines.each do |line|
+      add_entity(InvoiceLine, line.line_id) { @amount = line.amount }
+    end
+  end
+end
+```
+
+`add_entity(entity_class, id)` adds an entity of that class with that id and returns it. It does
+not call `new`, so `initialize` does not run. The block runs on the new entity and sets its state,
+the instance variable that holds the id of its parent included. Then the entity is added to the
+children of its parent, with the same checks as when its parent changes. `add_entity` fails when the
+aggregate does not contain the class or already has an entity with that id.
+
+`remove_entity(id)` removes the entity with that id and returns it. It fails when there is none,
+or when the entity still has children.
+
+Both only work while the aggregate root handles an event, when it is applied or when it is loaded,
+from the start or after a snapshot. Anywhere else they fail. So the entities still follow from the
+events, and loading the aggregate gives the same entities as applying the events did.
+
+After that an entity added this way is like any other: it applies and handles its own events, its
+`removed_by` events remove it, and its invariants are checked. No hooks run for `add_entity` or
+`remove_entity` themselves, since they are not events.
+
 ## Invariants
 
 An entity can override `invariants!` to raise when its state is invalid, like an

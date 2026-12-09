@@ -474,7 +474,10 @@ same API behaves differently), `Deprecated:`, `Feature:` and `Bug:`.
   snapshot. An entity can move to another parent. `created_by` and
   `removed_by` take one event class or a list, so an entity can get a
   new creating or removing event while the old one stays in its
-  history. See
+  history. While an event is handled, `add_entity` and `remove_entity`
+  add and remove entities without events of their own, for entities
+  that events of the aggregate root held before, or when aggregates are
+  merged. See
   [AggregateEntity](https://www.sequent.io/docs/concepts/aggregate-entity.html).
 
 - Feature: attributes can be typed with anonymous classes and any other

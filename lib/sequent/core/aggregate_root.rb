@@ -181,6 +181,7 @@ module Sequent
 
       def take_snapshot
         fail "snapshots not supported by #{self.class}" unless self.class.snapshots_enabled?
+        fail "#{self} cannot take a snapshot while it handles an event" if handling_event?
 
         build_event SnapshotEvent,
                     snapshot_version: self.class.snapshot_version,
@@ -188,8 +189,10 @@ module Sequent
       end
 
       def apply_event(event)
-        route_to_entities(event, take_applying_entity)
-        handle_message(event)
+        handling_event do
+          route_to_entities(event, take_applying_entity)
+          handle_message(event)
+        end
         @sequence_number = event.sequence_number + 1
       end
 

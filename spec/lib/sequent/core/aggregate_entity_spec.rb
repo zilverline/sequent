@@ -37,6 +37,20 @@ module AggregateEntitySpec
     attrs discount_id: String, line_id: String, percentage: Integer
   end
 
+  class LineValue < Sequent::ValueObject
+    attrs line_id: String, amount: Integer
+  end
+
+  class LinesSet < Sequent::Event
+    attrs lines: array(LineValue)
+  end
+
+  class LinesCleared < Sequent::Event; end
+
+  class LineDiscountsSet < Sequent::Event
+    attrs line_id: String, discount_ids: array(String), percentage: Integer
+  end
+
   class DiscountMoved < Sequent::Event
     attrs discount_id: String, line_id: String
   end
@@ -86,6 +100,14 @@ module AggregateEntitySpec
       Discount.new(self, discount_id, line, percentage)
     end
 
+    def set_lines(lines)
+      apply LinesSet, lines: lines.map { |line_id, amount| LineValue.new(line_id:, amount:) }
+    end
+
+    def clear_lines
+      apply LinesCleared
+    end
+
     def invariants!
       fail 'total exceeds 1000' if total > 1000
     end
@@ -96,6 +118,18 @@ module AggregateEntitySpec
 
     on LineAdded, LineImported, LineAmountChanged, LineRemoved, LineArchived do
       @total = lines.sum(&:amount)
+    end
+
+    on LinesSet do |event|
+      event.lines.each do |value|
+        add_entity(Line, value.line_id) { @amount = value.amount }
+      end
+      @total = lines.sum(&:amount)
+    end
+
+    on LinesCleared do
+      lines.ids.each { remove_entity(it) }
+      @total = 0
     end
   end
 
@@ -131,6 +165,10 @@ module AggregateEntitySpec
       apply LineArchived
     end
 
+    def set_discounts(discount_ids, percentage)
+      apply LineDiscountsSet, discount_ids:, percentage:
+    end
+
     def apply_unhandled_event
       apply LineNoted, note: 'unhandled'
     end
@@ -149,6 +187,17 @@ module AggregateEntitySpec
 
     on LineDescriptionSet do |event|
       @description = event.description
+    end
+
+    on LineDiscountsSet do |event|
+      discounts.ids.each { remove_entity(it) }
+      line_id = id
+      event.discount_ids.each do |discount_id|
+        add_entity(Discount, discount_id) do
+          @line_id = line_id
+          @percentage = event.percentage
+        end
+      end
     end
   end
 
@@ -668,6 +717,113 @@ describe Sequent::Core::AggregateEntity do
         repository.clear
 
         expect_restored(repository.load_aggregate(invoice_id, AggregateEntitySpec::Invoice))
+      end
+    end
+  end
+
+  context 'adding and removing entities while an event is handled' do
+    def while_handling_event(aggregate, &)
+      aggregate.__send__(:handling_event, &)
+    end
+
+    def expect_lines_set(restored)
+      expect(restored.lines.ids).to eq(%w[line-1 line-2])
+      expect(restored.lines.map(&:amount)).to eq([10, 20])
+      expect(restored.lines.map(&:aggregate_root)).to all(be(restored))
+      expect(restored.total).to eq(30)
+      expect(restored.fetch_entity('line-1').discounts.ids).to eq(%w[discount-1 discount-2])
+      expect(restored.fetch_entity('discount-1').percentage).to eq(5)
+      expect(restored.fetch_entity('discount-1').line).to be(restored.fetch_entity('line-1'))
+    end
+
+    before do
+      invoice.set_lines([['line-1', 10], ['line-2', 20]])
+      invoice.fetch_entity('line-1').set_discounts(%w[discount-1 discount-2], 5)
+    end
+
+    it 'adds the entities from a handler of the aggregate root and of an entity' do
+      expect_lines_set(invoice)
+    end
+
+    it 'adds the same entities when the aggregate is loaded' do
+      expect_lines_set(reload(invoice))
+    end
+
+    it 'adds the same entities when loading after a snapshot' do
+      expect_lines_set(AggregateEntitySpec::Invoice.load_from_history(:stream, [invoice.take_snapshot]))
+
+      later = AggregateEntitySpec::LinesSet.new(
+        aggregate_id: invoice_id,
+        sequence_number: invoice.sequence_number,
+        lines: [AggregateEntitySpec::LineValue.new(line_id: 'line-3', amount: 1)],
+      )
+      restored = AggregateEntitySpec::Invoice.load_from_history(:stream, [invoice.take_snapshot, later])
+      expect(restored.lines.ids).to eq(%w[line-1 line-2 line-3])
+    end
+
+    it 'lets an added entity apply its own events and be removed by its removed_by event' do
+      line = invoice.fetch_entity('line-2')
+      line.change_amount(30)
+      line.remove
+
+      expect(invoice.lines.ids).to eq(%w[line-1])
+      expect(reload(invoice).lines.ids).to eq(%w[line-1])
+    end
+
+    it 'removes entities from a handler' do
+      invoice.fetch_entity('line-1').set_discounts(%w[discount-3], 10)
+
+      expect(invoice.fetch_entity('line-1').discounts.ids).to eq(%w[discount-3])
+      expect(invoice.entity('discount-1')).to be_nil
+      expect(reload(invoice).fetch_entity('line-1').discounts.ids).to eq(%w[discount-3])
+    end
+
+    it 'checks the invariants of an added entity' do
+      invoice.set_lines([['line-3', -1]])
+
+      expect { invoice.check_invariants! }.to raise_error('amount must not be negative')
+    end
+
+    it 'fails outside the handling of an event, also after loading from a snapshot' do
+      restored = AggregateEntitySpec::Invoice.load_from_history(:stream, [invoice.take_snapshot])
+
+      [invoice, restored].each do |aggregate|
+        expect { aggregate.__send__(:add_entity, AggregateEntitySpec::Line, 'line-3') }
+          .to raise_error(/can only add an entity while it handles an event/)
+        expect { aggregate.__send__(:remove_entity, 'line-2') }
+          .to raise_error(/can only remove an entity while it handles an event/)
+        expect { aggregate.fetch_entity('line-1').__send__(:remove_entity, 'discount-1') }
+          .to raise_error(/can only remove an entity while it handles an event/)
+      end
+    end
+
+    it 'fails for an entity class the aggregate does not contain' do
+      while_handling_event(invoice) do
+        expect { invoice.__send__(:add_entity, AggregateEntitySpec::Group, 'group-1') }
+          .to raise_error(/Invoice does not contain AggregateEntitySpec::Group/)
+      end
+    end
+
+    it 'fails for an id the aggregate already has' do
+      expect { invoice.set_lines([['discount-1', 1]]) }.to raise_error(/already has an entity discount-1/)
+    end
+
+    it 'fails for a parent that does not declare the entity as its children' do
+      while_handling_event(invoice) do
+        expect do
+          invoice.__send__(:add_entity, AggregateEntitySpec::DeliveryAddress, 'address-1') { @line_id = nil }
+        end.to raise_error(/cannot be a child of AggregateEntitySpec::Invoice/)
+        expect(invoice.entity('address-1')).to be_nil
+      end
+    end
+
+    it 'fails to remove an entity with children' do
+      expect { invoice.clear_lines }.to raise_error(/Line: line-1 still has children and cannot be removed/)
+    end
+
+    it 'fails to remove an entity the aggregate does not have' do
+      while_handling_event(invoice) do
+        expect { invoice.__send__(:remove_entity, 'line-3') }.to raise_error(/has no entity line-3 to remove/)
       end
     end
   end

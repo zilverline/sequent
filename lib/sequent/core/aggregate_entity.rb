@@ -110,6 +110,52 @@ module Sequent
 
       private
 
+      ##
+      # Adds an entity of +entity_class+ with +id+ to the aggregate while it handles an event, without
+      # an event of the entity: for example from a handler of an event of the aggregate root that
+      # holds the state of several entities. +initialize+ does not run, so the block, which runs on
+      # the entity, sets its state, the id of its parent included. Returns the entity.
+      #
+      def add_entity(entity_class, id, &block)
+        fail "#{self} can only add an entity while it handles an event" unless handling_event?
+        fail "#{self.class} does not contain #{entity_class}" unless self.class.contains_entity?(entity_class)
+        fail "#{self} already has an entity #{id}" if sequent_entities.key?(id)
+
+        entity = entity_class.allocate
+        entity.__send__(:attach, self, id)
+        entity.instance_exec(&block) if block
+        add_child(entity)
+        sequent_entities[id] = entity
+      end
+
+      ##
+      # Removes the entity with +id+ from the aggregate while it handles an event, without an event of
+      # the entity. Returns the entity.
+      #
+      def remove_entity(id)
+        fail "#{self} can only remove an entity while it handles an event" unless handling_event?
+
+        entity = sequent_entities.fetch(id) { fail "#{self} has no entity #{id} to remove" }
+        fail "#{entity} still has children and cannot be removed" if children?(id)
+
+        sequent_entities.delete(id)
+        remove_child(entity.parent_id, entity)
+        entity
+      end
+
+      # Not kept while no event is handled, so a snapshot does not contain it.
+      def handling_event
+        handling = handling_event?
+        @sequent_handling_event = true
+        yield
+      ensure
+        remove_instance_variable(:@sequent_handling_event) if !handling && handling_event?
+      end
+
+      def handling_event?
+        instance_variable_defined?(:@sequent_handling_event)
+      end
+
       def aggregate_root
         self
       end
@@ -174,6 +220,7 @@ module Sequent
         fail "#{entity} still has children and cannot be removed by #{event.class}" if removes && children?(id)
 
         entity.handle_message(event)
+        return unless sequent_entities[id].equal?(entity)
 
         if removes
           sequent_entities.delete(id)
@@ -402,6 +449,14 @@ module Sequent
 
       def children_key
         id
+      end
+
+      def add_entity(...)
+        aggregate_root.__send__(:add_entity, ...)
+      end
+
+      def remove_entity(id)
+        aggregate_root.__send__(:remove_entity, id)
       end
     end
   end
