@@ -56,7 +56,7 @@ Verify that you have a current version of Ruby installed:
 
 ```bash
 $ ruby -v
-ruby 3.3.5 (2024-09-03 revision ef084cc8f4) [arm64-darwin23]
+ruby 4.0.7 (2026-09-15 revision 229531a6cf) +PRISM [arm64-darwin24]
 ```
 
 Sequent requires Ruby version 3.4.0 or later. If the version number returned is lower, you'll need to upgrade your Ruby version. For managing Ruby versions we recommend [rbenv](https://github.com/rbenv/rbenv).
@@ -127,17 +127,13 @@ bundle install
 bundle exec rake sequent:db:migrate
 ```
 
-If your database already exists and you just need to create the `event_store` schema
-and the `view_schema` then do:
-
-```bash
-bundle exec rake sequent:install:migrations
-bundle exec rake sequent:db:migrate
-```
+`sequent:db:migrate` creates the database if it does not exist yet and runs the migrations in
+`db/migrate`. These create the event store in the `sequent_schema` and the tables of the projectors
+in the `view_schema`.
 
 To set up the test database used for running tests locally use:
 ```bash
-SEQUENT_ENV=test bundle exec rake sequent:db:create
+SEQUENT_ENV=test bundle exec rake sequent:db:migrate
 ```
 
 Your Sequent app is ready to rock!

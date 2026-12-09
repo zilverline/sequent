@@ -147,21 +147,23 @@ Calling a command in Sequent generally follows the code signature as seen above:
   {{ calling-a-command-signature | markdownify }}
 </div>
 
-Let's fill in a name and an e-mail and see what happens when we click on `Create author`.
-
-It blows up with the following error:
-
-```text
-2024-10-10 15:31:03 - ActiveRecord::ConnectionNotEstablished - No connection pool for 'ActiveRecord::Base' found. (ActiveRecord::ConnectionNotEstablished)
-```
-
 Since we are using ActiveRecord outside Rails we need to set up connection handling ourselves.
 
 ### Booting the web application
 
-To set the correct environment and boot the web application we add a file `boot.rb`. This will contain
+`blog.rb` requires `config/initializers/active_record.rb`, which reads `db/database.yml` and connects
+to the database of the environment in `SEQUENT_ENV`:
+
+```ruby
+ActiveRecord::Base.configurations = YAML.safe_load(ERB.new(File.read('db/database.yml')).result, aliases: true)
+ActiveRecord::Tasks::DatabaseTasks.env = Sequent.env
+ActiveRecord::Tasks::DatabaseTasks.db_dir = 'db'
+ActiveRecord::Base.establish_connection(Sequent.env&.to_sym)
+```
+
+To set the environment before the app is loaded we add a file `boot.rb`. This will contain
 all the code needed to require and boot our app. In the case that the `SEQUENT_ENV` is unset, we set it equal to
-`development`, which ensures the correct database config is loaded before connecting.
+`development`, so the app connects to the development database.
 
 Create `boot.rb`:
 
@@ -264,9 +266,9 @@ end
 
 Create `db/migrate/20250819150000_create_author_records.rb`:
 
-```sql
-class CreateAuthorRecords < ActiveRecord::Migration[8.0]
-  def change
+```ruby
+class CreateAuthorRecords < ActiveRecord::Migration[8.1]
+  def up
     Sequent::Support::Database.with_search_path(Sequent.configuration.view_schema_name) do
       create_table :author_records, id: :uuid, primary_key: :aggregate_id do |t|
         t.text :name
@@ -274,8 +276,18 @@ class CreateAuthorRecords < ActiveRecord::Migration[8.0]
       end
     end
   end
+
+  def down
+    Sequent::Support::Database.with_search_path(Sequent.configuration.view_schema_name) do
+      drop_table :author_records
+    end
+  end
 end
 ```
+
+The migration defines `up` and `down` instead of `change`, because a `change` would be rolled back
+outside the search path that `with_search_path` sets (see
+[Migrations](concepts/migrations.html)).
 
 ### Create the [Projector](concepts/projector.html)
 
@@ -326,29 +338,30 @@ require_relative 'app/projectors/author_projector'
 To migrate the database, run:
 
 ```bash
-bundle exec rake db:migrate
+bundle exec rake sequent:db:migrate
 ```
 
-To backfill the new projection using the already existing events stop your app and run:
+To backfill the new projection using the already existing events run:
 
 
 ```bash
 bundle exec rake sequent:projectors:replay:all
 ```
 
-```bash
-I, [..]  INFO -- : Start migrate_online for version 2
-I, [..]  INFO -- : Number of groups 4096
-I, [..]  INFO -- : groups: 4096
-I, [..]  INFO -- : Start replaying events
-I, [..]  INFO -- : Done migrate_online for version 2
-I, [..]  INFO -- : Start migrate_offline for version 2
-I, [..]  INFO -- : Number of groups 16
-I, [..]  INFO -- : groups: 16
-I, [..]  INFO -- : Start replaying events
-I, [..]  INFO -- : Migrated to version 2
+```text
+I, [..]  INFO -- : replay state: prepared at [..], continue at xact_id: 0, projectors: AuthorProjector, PostProjector
+I, [..]  INFO -- : Start replaying an estimated [..] events in 1 groups
+I, [..]  INFO -- : replaying 1st group [...]
+[..]
+I, [..]  INFO -- : preparing replayed tables for activation
+[..]
+I, [..]  INFO -- : activating replayed projectors
+[..]
+I, [..]  INFO -- : replayed projectors are now live (previous data saved in the archive schema)
 ```
 {: .no-copy}
+
+See [Migrations](concepts/migrations.html) for the steps this runs.
 
 ### Inspect the events
 
@@ -361,9 +374,9 @@ psql blog_development
 select * from view_schema.author_records;
 ```
 ```text
- id |             aggregate_id             | name |     email
-----+--------------------------------------+------+----------------
-  1 | a8b1a534-f50b-4173-a73b-5b4a8bbcdd12 | ben  | ben@sequent.io
+             aggregate_id             | name |     email
+--------------------------------------+------+----------------
+ a8b1a534-f50b-4173-a73b-5b4a8bbcdd12 | ben  | ben@sequent.io
 ```
 {: .no-copy}
 

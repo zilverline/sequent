@@ -360,7 +360,7 @@ The complete `app/views/authors/show.erb`
 
   <table class="table">
     <tbody>
-      <% @author.post_records.order(:id).each do |post_record| %>
+      <% @author.post_records.order(:title).each do |post_record| %>
         <tr>
           <td><%= h post_record.title %></td>
           <td>
@@ -432,61 +432,31 @@ end
 
 We also need to add this new `foreign_key` as a new column in the post table.
 
-Replace `db/tables/post_records.sql` with:
-
-```sql
-CREATE TABLE post_records%SUFFIX% (
-  id serial NOT NULL,
-  aggregate_id uuid NOT NULL,
-  author_aggregate_id uuid,
-  title character varying,
-  content character varying,
-  CONSTRAINT post_records_pkey%SUFFIX% PRIMARY KEY (id)
-);
-
-CREATE UNIQUE INDEX post_records_keys%SUFFIX% ON post_records%SUFFIX% USING btree (aggregate_id);
-```
-
-Finally, migrate the database, just like you did before. 
-
-Update the view schema version in `db/migrations.rb` and add the `PostProjector` to the `versions` method:
+Create `db/migrate/20250819160000_add_author_aggregate_id_to_post_records.rb`:
 
 ```ruby
-VIEW_SCHEMA_VERSION = 3
-```
-```ruby
-def self.versions
-  {
-    '1' => [
-      PostProjector
-    ],
-    '2' => [ # Projectors that need to be rebuild:
-      AuthorProjector
-    ],
-    '3' => [
-      PostProjector
-    ]
-  }
+class AddAuthorAggregateIdToPostRecords < ActiveRecord::Migration[8.1]
+  def up
+    Sequent::Support::Database.with_search_path(Sequent.configuration.view_schema_name) do
+      add_column :post_records, :author_aggregate_id, :uuid
+      add_index :post_records, :author_aggregate_id
+    end
+  end
+
+  def down
+    Sequent::Support::Database.with_search_path(Sequent.configuration.view_schema_name) do
+      remove_column :post_records, :author_aggregate_id
+    end
+  end
 end
 ```
 
-Stop your app and run the migrations:
-```bash
-bundle exec rake sequent:migrate:online && 
-bundle exec rake sequent:migrate:offline
-```
+Finally, migrate the database and replay the projectors, just like you did before, so the
+`PostProjector` fills the new column from the existing events:
 
 ```bash
-I, [..]  INFO -- : Start migrate_online for version 3
-I, [..]  INFO -- : Number of groups 4096
-I, [..]  INFO -- : groups: 4096
-I, [..]  INFO -- : Start replaying events
-I, [..]  INFO -- : Done migrate_online for version 3
-I, [..]  INFO -- : Start migrate_offline for version 3
-I, [..]  INFO -- : Number of groups 16
-I, [..]  INFO -- : groups: 16
-I, [..]  INFO -- : Start replaying events
-I, [..]  INFO -- : Migrated to version 3
+bundle exec rake sequent:db:migrate
+bundle exec rake sequent:projectors:replay:all
 ```
 
 ### Result
