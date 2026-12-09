@@ -24,7 +24,7 @@ module Sequent
     #   result.print(STDOUT)
     #
     module DryRun
-      EventInvokedHandler = Struct.new(:event, :handler)
+      EventInvokedHandler = Data.define(:event, :handler)
 
       ##
       # Proxies the given EventStore implements commit_events
@@ -100,7 +100,7 @@ module Sequent
       # @see #print
       #
       class Result
-        EventCalledHandlers = Struct.new(:event, :projectors, :workflows)
+        EventCalledHandlers = Data.define(:event, :projectors, :workflows)
 
         def initialize
           @command_with_events = {}

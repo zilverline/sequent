@@ -17,7 +17,7 @@ SimpleCov.start if ENV['COVERAGE']
 
 require_relative 'database'
 
-ActiveRecord::Tasks::DatabaseTasks.db_dir = 'db'
+ActiveRecord::Tasks::DatabaseTasks.db_dir = File.expand_path('../db', __dir__)
 
 RSpec.configure do |c|
   c.before(:suite) do

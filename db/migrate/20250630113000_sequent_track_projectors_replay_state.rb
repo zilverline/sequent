@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 class SequentTrackProjectorsReplayState < ActiveRecord::Migration[7.2]
-  def change
+  def up
     Sequent::Support::Database.with_search_path(Sequent.configuration.event_store_schema_name) do
       create_table :replay_states do |t|
         t.text :state, null: false
@@ -18,6 +18,12 @@ class SequentTrackProjectorsReplayState < ActiveRecord::Migration[7.2]
       execute <<~SQL
         CREATE UNIQUE INDEX replay_states_active_replay_idx ON replay_states ((TRUE)) WHERE state NOT IN ('done', 'aborted')
       SQL
+    end
+  end
+
+  def down
+    Sequent::Support::Database.with_search_path(Sequent.configuration.event_store_schema_name) do
+      drop_table :replay_states
     end
   end
 end

@@ -7,7 +7,7 @@ module Sequent
 
       def copy(to)
         FileUtils.mkdir_p(to)
-        now = Time.current
+        now = Time.current # rubocop:disable Sequent/TimeNow -- only names the copied migration files
         current_entries = current_migration_files(to)
 
         Dir

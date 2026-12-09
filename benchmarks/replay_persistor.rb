@@ -127,7 +127,7 @@ puts format(
   operations,
   best.call(:in_memory) * 1000,
   best.call(:in_memory) / operations * 1e6,
-  best.call(:allocations).to_f / operations,
+  best.call(:allocations).fdiv(operations),
   best.call(:gc) * 1000,
   best.call(:commit) * 1000,
   (best.call(:in_memory) + best.call(:commit)) * 1000,

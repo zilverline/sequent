@@ -347,17 +347,17 @@ module Sequent
       end
 
       def retry_lock_wait_timeout(total_lock_timeout, &)
-        stop_trying_at = total_lock_timeout.from_now
+        stop_trying_at = Sequent::Util::Deadline.in(total_lock_timeout)
         begin
           Sequent.configuration.transaction_provider.transaction(requires_new: true, &)
         rescue ActiveRecord::LockWaitTimeout
-          retry if stop_trying_at.future?
+          retry unless stop_trying_at.passed?
           raise
         end
       end
 
       def total_lock_timeout_milliseconds
-        Sequent.configuration.projectors_replayer_total_lock_timeout.in_milliseconds.to_i
+        Sequent.configuration.projectors_replayer_total_lock_timeout.in_milliseconds.round
       end
 
       def dump_view_schema_ddl(lock_wait_timeout: nil)
@@ -694,8 +694,8 @@ module Sequent
           SQL
 
           target = statistics['statistics_target']
-          if target.present? && target.to_i >= 0
-            log_and_exec_update("ALTER STATISTICS #{name} SET STATISTICS #{target.to_i}", 'set_statistics_target')
+          if target && target >= 0
+            log_and_exec_update("ALTER STATISTICS #{name} SET STATISTICS #{target}", 'set_statistics_target')
           end
         end
       end

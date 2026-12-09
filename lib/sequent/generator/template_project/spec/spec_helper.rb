@@ -16,7 +16,6 @@ module DomainTests
   end
 end
 
-ActiveRecord::Base.configurations = YAML.load_file('db/database.yml', aliases: true)
 ActiveRecord::Base.establish_connection(:test)
 
 RSpec.configure do |config|

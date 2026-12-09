@@ -92,7 +92,7 @@ module Sequent
         class FloatConverter < Converter
           def from_json(value, owner, name, index = nil)
             return value if value.is_a?(Float) || value.nil?
-            return value.to_f if value.is_a?(Integer)
+            return Float(value) if value.is_a?(Integer)
 
             invalid(value, owner, name, index)
           end

@@ -135,6 +135,7 @@ describe Sequent::Core::Helpers::EqualSupport do
 
     it 'is not equal for a difference of a nanosecond' do
       expect(value(at: now)).not_to eq value(at: now + (1r / 1_000_000_000))
+      expect(value(at: now.in_time_zone('Amsterdam'))).not_to eq value(at: now + (1r / 1_000_000_000))
     end
 
     it 'does not equate a DateTime and a Time' do

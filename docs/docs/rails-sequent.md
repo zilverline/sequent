@@ -36,18 +36,14 @@ and run `bundle install`
 
 Add Sequent configuration in `config/initializers/sequent.rb` with:
 ```ruby
-require_relative '../../db/sequent_migrations'
-
 Rails.application.reloader.to_prepare do
   Sequent.configure do |config|
-    config.migrations_class = SequentMigrations
     config.enable_autoregistration = true
-
-    # this is the location of your sql files for your view_schema
-    config.migration_sql_files_directory = 'db/sequent'
   end
 end
 ```
+
+Sequent uses the database connection Rails sets up from `config/database.yml`.
 
 We wrap the sequent initializer code inside `Rails.application.reloader.to_prepare` because during
 initialization the autoloading hasn't run yet.
@@ -109,7 +105,6 @@ ActiveRecord::Tasks::DatabaseTasks.structure_dump_flags = %W[
   --exclude-schema=#{Sequent.configuration.replay_schema_name}
   --exclude-schema=#{Sequent.configuration.archive_schema_name}
 ]
-]
 ```
 
 ### Database setup
@@ -126,67 +121,57 @@ default: &default
    password: <%= ENV["POSTGRES_PASSWORD"] %>
    pool: <%= ENV.fetch("RAILS_MAX_THREADS") { 5 } %>
    timeout: 5000
-   schema_search_path: <%= ENV.fetch("SEQUENT_MIGRATION_SCHEMAS") { "public, view_schema, sequent_schema" } %>
+   schema_search_path: "public, view_schema, sequent_schema"
 ```
 
 #### Sequent event store database schema
 
 Run `bundle exec rake sequent:install:migrations` to copy the Sequent schema migrations to your `db/migrate`
-directory. Run `bundle exec rake db:migrate` to create the Sequent schema, tables, indexes, and stored procedures.
+directory. Run `bin/rails db:migrate` to create the Sequent schemas, tables, indexes, and stored procedures.
 
-#### View schema migrations
+#### View schema tables
 
-Create `db/sequent_migrations.rb`. This will contain your `view_schema` migrations.
+Create the tables of your projectors with ActiveRecord migrations in the view schema, for instance
+`db/migrate/20250819140000_create_post_records.rb`:
 
 ```ruby
-VIEW_SCHEMA_VERSION = 1
-
-class SequentMigrations < Sequent::Migrations::Projectors
-  def self.version
-    VIEW_SCHEMA_VERSION
+class CreatePostRecords < ActiveRecord::Migration[8.1]
+  def up
+    Sequent::Support::Database.with_search_path(Sequent.configuration.view_schema_name) do
+      create_table :post_records, id: :uuid, primary_key: :aggregate_id do |t|
+        t.text :title
+        t.text :content
+      end
+    end
   end
 
-  def self.versions
-    {
-      '1' => [
-        # List of migrations for version 1
-      ],
-    }
+  def down
+    Sequent::Support::Database.with_search_path(Sequent.configuration.view_schema_name) do
+      drop_table :post_records
+    end
   end
 end
 ```
-For a complete overview on how Migrations work in Sequent, check out the [Migrations Guide](/docs/concepts/migrations.html)
 
-#### Create the view schema
-Run the following commands to create the `view_schema`:
-```bash
-bundle exec rake sequent:db:create_view_schema
-
-# only run this when you add or change projectors in SequentMigrations
-bundle exec rake sequent:migrate:online
-bundle exec rake sequent:migrate:offline
-```
+Run `bin/rails db:migrate` to create them. When you add a projector or change which events it
+handles, replay it with the `sequent:projectors:replay:*` rake tasks. See
+[Migrations](/docs/concepts/migrations.html) for how migrations and replays work in Sequent.
 
 ### Done
 All done, you should be able to run the Rails application without problems
 
 ```shell
-bundle exec rails server
+bin/rails server
 ```
 ```text
 => Booting Puma
-=> Rails 7.2.1 application starting in development
+=> Rails 8.1.4.1 application starting in development
 => Run `bin/rails server --help` for more startup options
-Puma starting in single mode...
-* Puma version: 6.4.3 (ruby 3.3.5-p100) ("The Eagle of Durango")
-*  Min threads: 3
-*  Max threads: 3
-*  Environment: development
-*          PID: 54525
+[..]
 * Listening on http://127.0.0.1:3000
-* Listening on http://[::1]:3000
 Use Ctrl-C to stop
 ```
+{: .no-copy}
 
 ## Autoloading and reloading your domain
 

@@ -19,7 +19,7 @@ module Sequent
         # order of the keys of a hash does not matter, but its default value and default proc do.
         def self.strictly_equal?(value, other)
           if time?(value) && time?(other)
-            value.to_r == other.to_r
+            (value <=> other).zero?
           elsif !value.instance_of?(other.class)
             false
           elsif value.is_a?(Hash)

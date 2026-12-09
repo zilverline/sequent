@@ -23,7 +23,7 @@ Gem::Specification.new do |s|
     'https://github.com/zilverline/sequent'
   s.license = 'MIT'
 
-  active_star_version = '>= 8.1.3'
+  active_star_version = '>= 8.1.4'
 
   rspec_version = '~> 3.10'
 

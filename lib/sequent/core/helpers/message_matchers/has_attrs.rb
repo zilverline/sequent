@@ -4,14 +4,12 @@ module Sequent
   module Core
     module Helpers
       module MessageMatchers
-        HasAttrs = Struct.new(:message_matcher, :expected_attrs) do
-          def initialize(message_matcher, expected_attrs)
-            super
-
+        HasAttrs = Data.define(:message_matcher, :expected_attrs) do
+          def initialize(message_matcher:, expected_attrs:)
             fail ArgumentError, 'Missing required message matcher' if message_matcher.nil?
             fail ArgumentError, 'Missing required expected attrs' if expected_attrs.blank?
 
-            self.message_matcher = ArgumentCoercer.coerce_argument(message_matcher)
+            super(message_matcher: ArgumentCoercer.coerce_argument(message_matcher), expected_attrs:)
           end
 
           def matches_message?(message)

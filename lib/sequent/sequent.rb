@@ -49,7 +49,7 @@ module Sequent
   # The current time, cut off at the +time_precision+ events are stored with, so a time set to it is the same in the
   # aggregate that applies an event and in its stored copy.
   def self.now
-    Time.now.floor(configuration.time_precision)
+    Time.now.floor(configuration.time_precision) # rubocop:disable Sequent/TimeNow -- the clock Sequent.now reads
   end
 
   # Short hand for Sequent.configuration.command_service

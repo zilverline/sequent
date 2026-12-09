@@ -113,12 +113,18 @@ itself. Rails connects for you, and with Sinatra the `sinatra-activerecord` gem 
 connect when your application starts, for instance:
 
 ```ruby
-ActiveRecord::Base.configurations = YAML.load_file(
-  'db/database.yml',
+require 'erb'
+require 'yaml'
+
+ActiveRecord::Base.configurations = YAML.safe_load(
+  ERB.new(File.read('db/database.yml')).result,
   aliases: true,
 )
 ActiveRecord::Base.establish_connection(Sequent.env&.to_sym)
 ```
+
+This evaluates the ERB in `database.yml`, as Rails does, so a value like
+`<%= ENV['DATABASE_PASSWORD'] %>` is replaced. `YAML.load_file` keeps it as literal text.
 
 `Sequent::Support::Database.establish_connection` and `connect!` pass the environment to
 `ActiveRecord::Base.establish_connection` as well.
@@ -147,7 +153,7 @@ For the latest configuration possibilities please check the `Sequent::Configurat
 | event_record_hooks_class                | The class with EventRecord life cycle hooks                                                                                   | `Sequent::Core::EventRecordHooks`                                  |
 | event_store                             | The [EventStore](event_store.html)                                                                                            | `Sequent::Core::EventStore.new`                                    |
 | event_store_schema_name                 | The name of the db schema in which the [EventStore](event_store.html) is installed                                            | `'sequent_schema'`                                                 |
-| migration_sql_files_directory           | The location of the sql files for [Migrations](migrations.html)                                                               | `'db/tables'`                                                      |
+| migration_sql_files_directory           | The location of the SQL files for [Sequent 8 view schema migrations](migrations-sequent-8.html)                              | `'db/tables'`                                                      |
 | replay_group_target_size                | The approximate number of events replayed per group in a [replay](migrations.html)                                            | `250_000`                                                          |
 | replay_schema_name                      | The schema in which projectors are [replayed](migrations.html)                                                                | `'replay_schema'`                                                  |
 | archive_schema_name                     | The schema to which a [replay](migrations.html) moves the tables it replaces                                                  | `'archive_schema'`                                                 |
