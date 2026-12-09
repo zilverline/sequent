@@ -13,7 +13,7 @@ describe Sequent::Test::ProjectionRecordHelpers do
     end
   end
 
-  def write_callbacks(allow: [], &block) = described_class.write_callbacks(projection_record_class(&block), allow:)
+  def write_callbacks(allow: [], &) = described_class.write_callbacks(projection_record_class(&), allow:)
 
   it 'accepts a record class without callbacks, with associations and callbacks that run when reading' do
     record_class = projection_record_class do

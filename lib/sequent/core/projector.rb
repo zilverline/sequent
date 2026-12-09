@@ -108,7 +108,7 @@ module Sequent
         @persistor = persistor
       end
 
-      def self.on(*args, **opts, &block)
+      def self.on(*args, **opts, &)
         fail ArgumentError, 'only type based event handlers are allowed for projectors' unless args.all?(Class)
 
         super
@@ -119,22 +119,22 @@ module Sequent
       end
 
       # Writing using the persistor is allowed for the records of projections (see +ProjectionWrites+).
-      def execute_sql(*args, **kwargs, &block)
-        ProjectionWrites.during_projection { @persistor.execute_sql(*args, **kwargs, &block) }
+      def execute_sql(...)
+        ProjectionWrites.during_projection { @persistor.execute_sql(...) }
       end
 
       def flush
         ProjectionWrites.during_projection { @persistor.flush }
       end
 
-      def update_record(record_class, *rest, &block)
+      def update_record(record_class, *rest, &)
         ensure_record_class_supported!(record_class)
-        ProjectionWrites.during_projection { @persistor.update_record(record_class, *rest, &block) }
+        ProjectionWrites.during_projection { @persistor.update_record(record_class, *rest, &) }
       end
 
-      def create_record(record_class, *rest, &block)
+      def create_record(record_class, *rest, &)
         ensure_record_class_supported!(record_class)
-        ProjectionWrites.during_projection { @persistor.create_record(record_class, *rest, &block) }
+        ProjectionWrites.during_projection { @persistor.create_record(record_class, *rest, &) }
       end
 
       def create_records(record_class, *rest)
@@ -142,9 +142,9 @@ module Sequent
         ProjectionWrites.during_projection { @persistor.create_records(record_class, *rest) }
       end
 
-      def create_or_update_record(record_class, *rest, &block)
+      def create_or_update_record(record_class, *rest, &)
         ensure_record_class_supported!(record_class)
-        ProjectionWrites.during_projection { @persistor.create_or_update_record(record_class, *rest, &block) }
+        ProjectionWrites.during_projection { @persistor.create_or_update_record(record_class, *rest, &) }
       end
 
       def get_record!(record_class, *rest)
@@ -167,14 +167,14 @@ module Sequent
         ProjectionWrites.during_projection { @persistor.update_all_records(record_class, *rest) }
       end
 
-      def do_with_records(record_class, *rest, &block)
+      def do_with_records(record_class, *rest, &)
         ensure_record_class_supported!(record_class)
-        ProjectionWrites.during_projection { @persistor.do_with_records(record_class, *rest, &block) }
+        ProjectionWrites.during_projection { @persistor.do_with_records(record_class, *rest, &) }
       end
 
-      def do_with_record(record_class, *rest, &block)
+      def do_with_record(record_class, *rest, &)
         ensure_record_class_supported!(record_class)
-        ProjectionWrites.during_projection { @persistor.do_with_record(record_class, *rest, &block) }
+        ProjectionWrites.during_projection { @persistor.do_with_record(record_class, *rest, &) }
       end
 
       def delete_record(record_class, *rest)

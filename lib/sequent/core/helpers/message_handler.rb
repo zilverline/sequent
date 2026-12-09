@@ -242,9 +242,9 @@ module Sequent
 
         private
 
-        def with_handler_hooks(hooks, messages, &handler)
+        def with_handler_hooks(hooks, messages, &)
           hooks[:before].each { |hook| call_handler_hook(hook, messages) }
-          call_around_handler_hooks(hooks[:around], 0, messages, &handler)
+          call_around_handler_hooks(hooks[:around], 0, messages, &)
           hooks[:after].each { |hook| call_handler_hook(hook, messages) }
         end
 

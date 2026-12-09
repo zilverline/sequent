@@ -250,13 +250,13 @@ module Sequent
       Rails.autoloaders.main.eager_load(force: true) if defined?(Rails) && Rails.respond_to?(:autoloaders)
     end
 
-    def for_each_autoregisterable_descenant_of(clazz, &block)
+    def for_each_autoregisterable_descenant_of(clazz, &)
       clazz
         .descendants
         .select(&:name) # an anonymous class has no name to register its projector state or types with
         .reject(&:abstract_class)
         .reject(&:skip_autoregister)
-        .each(&block)
+        .each(&)
     end
   end
 end

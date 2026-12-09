@@ -18,14 +18,14 @@ module Sequent
           @entries = []
         end
 
-        def invoke(*args, &invoker)
+        def invoke(*, &invoker)
           chain = @entries.dup
 
           traverse_chain = -> do
             if chain.empty?
               invoker.call
             else
-              chain.shift.call(*args, &traverse_chain)
+              chain.shift.call(*, &traverse_chain)
             end
           end
 

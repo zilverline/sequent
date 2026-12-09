@@ -328,8 +328,8 @@ module Sequent
         Versions.rollback!(Sequent.new_version)
       end
 
-      def in_view_schema(&block)
-        Sequent::Support::Database.with_search_path(view_schema, &block)
+      def in_view_schema(&)
+        Sequent::Support::Database.with_search_path(view_schema, &)
       end
 
       def drop_old_tables(new_version)

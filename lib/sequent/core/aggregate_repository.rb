@@ -27,7 +27,7 @@ module Sequent
     # so can be shared between threads.
     class AggregateRepository
       # Key used in thread local
-      AGGREGATES_KEY = 'Sequent::Core::AggregateRepository::aggregates'.to_sym
+      AGGREGATES_KEY = :'Sequent::Core::AggregateRepository::aggregates'
 
       class NonUniqueAggregateId < StandardError
         def initialize(existing, new)

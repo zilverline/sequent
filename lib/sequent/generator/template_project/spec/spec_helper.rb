@@ -20,7 +20,7 @@ ActiveRecord::Base.establish_connection(:test)
 
 RSpec.configure do |config|
   config.include Sequent::Test::CommandHandlerHelpers
-  config.include DomainTests, file_path: %r{/spec\/lib/}
+  config.include DomainTests, file_path: %r{/spec/lib/}
 
   # Domain tests run with a clean sequent configuration and the in memory FakeEventStore
   config.around :each, :domain_tests do |example|

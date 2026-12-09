@@ -206,13 +206,13 @@ module Sequent
           self.class.types.each do |field|
             value = instance_variable_get("@#{field[0]}")
             if value.respond_to? :validation_errors
-              value.validation_errors.each { |k, v| result["#{field[0]}_#{k}".to_sym] = v }
+              value.validation_errors.each { |k, v| result[:"#{field[0]}_#{k}"] = v }
             elsif field[1].instance_of?(ArrayWithType) && value.present?
               value
                 .select { |val| val.respond_to?(:validation_errors) }
                 .each_with_index do |val, index|
                   val.validation_errors.each do |k, v|
-                    result["#{field[0]}_#{index}_#{k}".to_sym] = v
+                    result[:"#{field[0]}_#{index}_#{k}"] = v
                   end
                 end
             end

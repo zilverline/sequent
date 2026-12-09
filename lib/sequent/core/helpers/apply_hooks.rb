@@ -138,11 +138,11 @@ module Sequent
           hooks.each { |hook| hook.call(self, event) if hook.kind == :after }
         end
 
-        def run_around_apply_hooks(hooks, event, &apply)
+        def run_around_apply_hooks(hooks, event, &)
           return yield if hooks.empty?
 
           first, *rest = hooks
-          first.call(self, event) { run_around_apply_hooks(rest, event, &apply) }
+          first.call(self, event) { run_around_apply_hooks(rest, event, &) }
         end
       end
     end

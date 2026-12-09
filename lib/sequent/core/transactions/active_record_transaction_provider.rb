@@ -31,20 +31,20 @@ module Sequent
         # so our advice is to only use `ActiveRecord::Rollback` directly inside of an
         # `ActiveRecord::Base.transaction(requires_new: true) do ... end` block so it is clear what
         # the expected behavior is.
-        def transaction(requires_new: false, &block)
-          ActiveRecord::Base.transaction(requires_new:, &block)
+        def transaction(requires_new: false, &)
+          ActiveRecord::Base.transaction(requires_new:, &)
         end
 
-        def before_commit(&block)
-          ActiveRecord::Base.connection.current_transaction.before_commit(&block)
+        def before_commit(&)
+          ActiveRecord::Base.connection.current_transaction.before_commit(&)
         end
 
-        def after_commit(&block)
-          ActiveRecord::Base.connection.current_transaction.after_commit(&block)
+        def after_commit(&)
+          ActiveRecord::Base.connection.current_transaction.after_commit(&)
         end
 
-        def after_rollback(&block)
-          ActiveRecord::Base.connection.current_transaction.after_rollback(&block)
+        def after_rollback(&)
+          ActiveRecord::Base.connection.current_transaction.after_rollback(&)
         end
       end
     end

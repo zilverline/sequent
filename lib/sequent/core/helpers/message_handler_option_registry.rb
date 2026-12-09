@@ -22,9 +22,9 @@ module Sequent
         ##
         # Calls the options with the given arguments with `self` bound to the given context.
         #
-        def call_option(context, name, *args)
+        def call_option(context, name, *)
           handler = find_option(name)
-          context.instance_exec(*args, &handler)
+          context.instance_exec(*, &handler)
         end
 
         ##
