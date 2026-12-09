@@ -383,7 +383,7 @@ module Sequent
       def store_event_jsons(command, streams_with_event_jsons)
         Sequent::Configuration.ensure_supported_time_precision!(Sequent.configuration.time_precision)
         command_record = {
-          created_at: serialize_timestamp(command.created_at&.to_time || Time.now),
+          created_at: serialize_timestamp(command.created_at&.to_time || Sequent.now),
           command_type: command.class.name,
           command_json: command,
         }

@@ -40,7 +40,7 @@ module Sequent
       # aggregates. Called outside a transaction each batch commits on its own, so storing events is only
       # blocked for the aggregates of one batch at a time.
       def delete_all_snapshots(batch_size: 2_000)
-        now = Time.now
+        now = Sequent.now
         last_aggregate_id = nil
         loop do
           aggregate_ids = snapshotted_aggregate_ids(after: last_aggregate_id, limit: batch_size)
@@ -79,7 +79,7 @@ module Sequent
         call_procedure(
           connection,
           'delete_snapshots_before',
-          [aggregate_id, sequence_number, Time.now, snapshot_version_by_type.to_json],
+          [aggregate_id, sequence_number, Sequent.now, snapshot_version_by_type.to_json],
         )
       end
 
@@ -90,7 +90,7 @@ module Sequent
       # +#store_events+ method as is done automatically by the
       # +AggregateRepository+ based on the aggregate's
       # +snapshot_threshold+.
-      def mark_aggregate_for_snapshotting(aggregate_id, snapshot_version:, snapshot_outdated_at: Time.now)
+      def mark_aggregate_for_snapshotting(aggregate_id, snapshot_version:, snapshot_outdated_at: Sequent.now)
         call_procedure(
           connection,
           'mark_aggregate_for_snapshotting',
@@ -138,7 +138,7 @@ module Sequent
         query_function(
           connection,
           'select_aggregates_for_snapshotting',
-          [limit, reschedule_snapshots_scheduled_before, Time.now, snapshot_version_by_type.to_json],
+          [limit, reschedule_snapshots_scheduled_before, Sequent.now, snapshot_version_by_type.to_json],
         )
           .pluck(*AggregateSnapshotNeeded.members.map(&:name))
           .map { |row| AggregateSnapshotNeeded.new(*row) }

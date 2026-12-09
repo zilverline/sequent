@@ -9,6 +9,9 @@
 #
 # See https://github.com/rubocop-hq/rubocop/blob/master/manual/configuration.md
 
+require:
+  - ./cops/sequent/time_now.rb
+
 AllCops:
   TargetRubyVersion: 3.4
   SuggestExtensions:
@@ -183,6 +186,14 @@ Lint/RaiseException:
   Enabled: true
   Exclude:
     - '**/spec/**/*'
+
+##
+# Sequent
+##
+Sequent/TimeNow:
+  Enabled: true
+  Include:
+    - 'lib/**/*'
 
 ##
 # Layout

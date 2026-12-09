@@ -226,6 +226,13 @@ same API behaves differently), `Deprecated:`, `Feature:` and `Bug:`.
   times you set to the current time. See [Storing
   events](https://www.sequent.io/docs/concepts/event.html#storing-events).
 
+- Behaviour: the times the snapshot store writes to
+  `aggregates_that_need_snapshots`, when it marks an aggregate for a
+  snapshot, deletes its snapshots or schedules one, come from
+  `Sequent.now`, so they are cut off at the `time_precision` instead of
+  kept to the microsecond. This includes the default `snapshot_outdated_at`
+  of `mark_aggregate_for_snapshotting`.
+
 - Behaviour: `MessageRouter#match_message` returns a frozen empty set
   when no handler matches the message, instead of allocating a new set
   for every message handler that does not handle a message.
