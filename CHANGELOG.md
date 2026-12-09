@@ -345,10 +345,6 @@ same API behaves differently), `Deprecated:`, `Feature:` and `Bug:`.
   files of the Sequent 8 event store.
   See [Migrations](https://www.sequent.io/docs/concepts/migrations.html).
 
-- Behaviour: two aggregate roots are equal (`==`, `eql?` and `hash`)
-  when they are of the same class and have the same id, instead of only
-  when they are the same instance.
-
 - Breaking: storing events no longer starts a subtransaction to report
   a unique key held by another aggregate. A transaction that stored
   events more than 64 times overflowed PostgreSQL's subtransaction

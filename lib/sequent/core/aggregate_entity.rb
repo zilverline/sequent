@@ -402,10 +402,6 @@ module Sequent
 
       protected
 
-      def identity
-        [aggregate_root.id, id]
-      end
-
       def apply(event_class, params = {})
         unless aggregate_root.class.contains_entity?(self.class)
           fail "#{aggregate_root.class} does not contain #{self.class}"

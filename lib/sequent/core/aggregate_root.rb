@@ -198,10 +198,6 @@ module Sequent
 
       protected
 
-      def identity
-        id
-      end
-
       def build_event(event, params = {})
         event.new(params.merge({aggregate_id: @id, sequence_number: @sequence_number}))
       end

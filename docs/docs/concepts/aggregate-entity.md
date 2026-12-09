@@ -246,13 +246,6 @@ An entity can declare `before_apply`, `after_apply` and `around_apply` hooks, li
 applies, its `created_by` event included, inside the hooks of the aggregate root, and only when the
 event is applied, not when the aggregate is loaded.
 
-## Equality
-
-An entity is equal to another entity of the same class with the same id in the same aggregate, also
-when it is another instance, for example after the aggregate was loaded again. An aggregate root is
-equal to another aggregate root of the same class with the same id. Both can be used as keys of a
-`Hash`.
-
 ## Snapshots
 
 Entities are part of the state of the aggregate root, so a [snapshot](snapshotting.html) contains

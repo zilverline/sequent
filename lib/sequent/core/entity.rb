@@ -154,12 +154,8 @@ module Sequent
 
     ##
     # What an AggregateRoot and an AggregateEntity have in common: both are entities of an aggregate,
-    # which apply and handle events, have children and an identity. The aggregate root is the entity
-    # whose identity is unique across all aggregates; the identity of an AggregateEntity is unique
-    # within its aggregate.
-    #
-    # Two entities are equal when they are of the same class and have the same identity, also when
-    # they are different instances, for example after loading the aggregate again.
+    # which apply and handle events and have children. The id of an aggregate root is unique across
+    # all aggregates; the id of an AggregateEntity is unique within its aggregate.
     #
     # The +before_apply+, +after_apply+ and +around_apply+ hooks of Helpers::ApplyHooks run for the
     # events an entity applies, inside the hooks of the aggregate root.
@@ -177,16 +173,6 @@ module Sequent
       # invariants of an aggregate root and its entities, see AggregateRoot#check_invariants!, after
       # loading the aggregate from the event store and before committing its uncommitted events.
       def invariants!; end
-
-      def ==(other)
-        other.instance_of?(self.class) && other.identity == identity
-      end
-
-      alias eql? ==
-
-      def hash
-        [self.class, identity].hash
-      end
 
       def to_s
         "#{self.class.name}: #{id}"

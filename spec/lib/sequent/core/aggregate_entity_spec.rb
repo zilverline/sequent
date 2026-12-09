@@ -828,29 +828,6 @@ describe Sequent::Core::AggregateEntity do
     end
   end
 
-  context 'equality' do
-    let!(:line) { invoice.add_line('line-1', 10) }
-
-    it 'compares entities by class, aggregate and id' do
-      reloaded = reload(invoice).fetch_entity('line-1')
-
-      expect(reloaded).not_to be(line)
-      expect(reloaded).to eq(line)
-      expect(reloaded).to eql(line)
-      expect(reloaded.hash).to eq(line.hash)
-      expect([line, reloaded].uniq).to eq([line])
-      expect(invoice.add_line('line-2', 10)).not_to eq(line)
-      expect(AggregateEntitySpec::Invoice.new(Sequent.new_uuid).add_line('line-1', 10)).not_to eq(line)
-    end
-
-    it 'compares aggregate roots by class and id' do
-      expect(reload(invoice)).to eq(invoice)
-      expect(reload(invoice).hash).to eq(invoice.hash)
-      expect(AggregateEntitySpec::Invoice.new(Sequent.new_uuid)).not_to eq(invoice)
-      expect(AggregateEntitySpec::StrictInvoice.new(invoice_id)).not_to eq(invoice)
-    end
-  end
-
   context 'invariants' do
     let!(:line) { invoice.add_line('line-1', 10) }
 
