@@ -25,9 +25,10 @@ module Sequent
     # matcher for each generated event, in the same order.  Example
     # for Rspec config. When a class is passed, only the type of the
     # generated event is tested. When an expected event is passed only
-    # the *payload* is compared using the `have_same_payload_as`
-    # matcher defined by this module (`aggregate_id`,
-    # `sequence_number`, and `created_at` are *not* compared). When an
+    # the *payload* is compared (`aggregate_id`, `sequence_number`, and
+    # `created_at` are *not* compared): first as JSON, then each
+    # attribute strictly, so the expected values must have the declared
+    # types and the precision events are stored with. When an
     # RSpec matcher is passed the actual event is matched against this
     # matcher, so you can use `eq` or `have_attributes` to do more
     # specific matching.
@@ -225,6 +226,7 @@ module Sequent
             actual_payload = CommandHandlerHelpers.load_dump(actual).merge('event_class' => actual.class)
             expected_payload = CommandHandlerHelpers.load_dump(expected).merge('event_class' => expected.class)
             expect(expected_payload).to eq(actual_payload), "event #{i + 1} does not match"
+            CommandHandlerHelpers.expect_strictly_equal_payload(expected, actual, i + 1)
           when Class
             expect(actual.class).to eq(expected), "event #{i + 1} has incorrect type"
           else
@@ -250,6 +252,53 @@ module Sequent
         Sequent::Core::Json.strict_load(Sequent::Core::Json.dump(event))
           .except(*event.payload_variables.map { |s| s[1..] })
       end
+
+      def self.expect_strictly_equal_payload(expected, actual, event_number)
+        differences = (expected.class.attribute_ivars - expected.payload_variables).flat_map do |ivar|
+          value_differences(expected.instance_variable_get(ivar), actual.instance_variable_get(ivar), ivar.to_s[1..])
+        end
+        return if differences.empty?
+
+        RSpec::Expectations.fail_with(<<~STRING)
+          event #{event_number} (#{expected.class}) does not match strictly:
+          #{differences.map { |difference| "  #{difference}" }.join("\n")}
+        STRING
+      end
+
+      def self.value_differences(expected, actual, path)
+        return [] if Sequent::Core::Helpers::EqualSupport.strictly_equal?(expected, actual)
+
+        nested = expected.instance_of?(actual.class) ? nested_differences(expected, actual, path) : []
+        nested.presence ||
+          ["#{path}: expected #{expected.class} #{expected.inspect}, got #{actual.class} #{actual.inspect}"]
+      end
+
+      def self.nested_differences(expected, actual, path)
+        case expected
+        when Sequent::Core::Helpers::EqualSupport
+          expected.class.attribute_ivars.flat_map do |ivar|
+            value_differences(
+              expected.instance_variable_get(ivar),
+              actual.instance_variable_get(ivar),
+              "#{path}.#{ivar.to_s[1..]}",
+            )
+          end
+        when Hash
+          return [] unless expected.size == actual.size && expected.keys.all? { |key| actual.key?(key) }
+
+          expected.flat_map { |key, value| value_differences(value, actual[key], "#{path}[#{key.inspect}]") }
+        when Array
+          return [] unless expected.size == actual.size
+
+          expected.zip(actual).each_with_index.flat_map do |(value, other), index|
+            value_differences(value, other, "#{path}[#{index}]")
+          end
+        else
+          []
+        end
+      end
+
+      private_class_method :value_differences, :nested_differences
 
       private
 

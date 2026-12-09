@@ -66,7 +66,8 @@ module Sequent
         expected_classes = expected_events.flatten(1).map { |event| event.instance_of?(Class) ? event : event.class }
         expect(Sequent.configuration.event_store.stored_events.map(&:class)).to eq(expected_classes)
 
-        Sequent.configuration.event_store.stored_events.zip(expected_events.flatten(1)).each do |actual, expected|
+        stored_events = Sequent.configuration.event_store.stored_events
+        stored_events.zip(expected_events.flatten(1)).each_with_index do |(actual, expected), i|
           next if expected.instance_of?(Class)
 
           next unless expected
@@ -74,6 +75,7 @@ module Sequent
           expect(
             Sequent::Test::CommandHandlerHelpers.load_dump(actual),
           ).to eq(Sequent::Test::CommandHandlerHelpers.load_dump(expected))
+          Sequent::Test::CommandHandlerHelpers.expect_strictly_equal_payload(expected, actual, i + 1)
         end
       end
 
