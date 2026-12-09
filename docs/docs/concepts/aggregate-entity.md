@@ -236,8 +236,9 @@ After that an entity added this way is like any other: it applies and handles it
 
 An entity can override `invariants!` to raise when its state is invalid, like an
 [AggregateRoot](aggregate-root.html#checking-invariants). The AggregateRepository checks the
-invariants of all entities of an aggregate before those of its aggregate root, so the aggregate root
-can check the rules that span several entities and rely on each entity being valid.
+children of an entity before the entity, and the aggregate root last, so an entity can rely on its
+children being valid, and the aggregate root on all its entities. Children of the same class are
+checked in the order they were added to their parent.
 
 ## Hooks around applying events
 

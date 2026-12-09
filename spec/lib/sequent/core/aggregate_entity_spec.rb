@@ -267,6 +267,57 @@ module AggregateEntitySpec
     end
   end
 
+  class NodeAdded < Sequent::Event
+    attrs node_id: String, parent_node_id: String
+  end
+
+  class NodeInvalidated < Sequent::Event
+    attrs node_id: String
+  end
+
+  class Tree < Sequent::AggregateRoot
+    children :nodes, 'Node'
+
+    def checked
+      @checked ||= []
+    end
+
+    def invariants!
+      checked << :tree
+    end
+  end
+
+  class Node < Sequent::AggregateEntity
+    attr_reader :invalid
+
+    entity_id :node_id, created_by: NodeAdded
+    parent :parent_node, id: :parent_node_id
+    children :nodes, 'Node'
+
+    def initialize(tree, node_id, parent_node)
+      super(tree, node_id)
+      apply NodeAdded, parent_node_id: parent_node&.id
+    end
+
+    def invalidate
+      apply NodeInvalidated
+    end
+
+    def invariants!
+      aggregate_root.checked << id
+      fail "#{id} is invalid" if invalid
+      fail "#{id} has an invalid child" if nodes.any?(&:invalid)
+    end
+
+    on NodeAdded do |event|
+      @parent_node_id = event.parent_node_id
+    end
+
+    on NodeInvalidated do
+      @invalid = true
+    end
+  end
+
   class InvoiceWithOtherLines < Sequent::AggregateRoot
     children :lines_not_applying_their_creation, 'LineNotApplyingItsCreation'
     children :lines_applying_another_event_first, 'LineApplyingAnotherEventFirst'
@@ -727,7 +778,7 @@ describe Sequent::Core::AggregateEntity do
 
   context 'adding and removing entities while an event is handled' do
     def while_handling_event(aggregate, &)
-      aggregate.__send__(:handling_event, &)
+      aggregate.__send__(:sequent_entity_registry).handling_event(&)
     end
 
     def expect_lines_set(restored)
@@ -843,6 +894,32 @@ describe Sequent::Core::AggregateEntity do
 
       line.change_amount(1)
       expect { invoice.check_invariants! }.to raise_error('total exceeds 1000')
+    end
+
+    context 'of a tree of entities' do
+      let(:tree) { AggregateEntitySpec::Tree.new(Sequent.new_uuid) }
+
+      def add_node(node_id, parent_node = nil)
+        AggregateEntitySpec::Node.new(tree, node_id, parent_node)
+      end
+
+      it 'checks children before their parent, siblings in the order they were added, the aggregate root last' do
+        a = add_node('a')
+        b = add_node('b', a)
+        add_node('c', a)
+        add_node('d', b)
+        add_node('e')
+
+        tree.check_invariants!
+
+        expect(tree.checked).to eq(['d', 'b', 'c', 'a', 'e', :tree])
+      end
+
+      it 'reports the failure of a child, not that of its parent' do
+        add_node('b', add_node('a')).invalidate
+
+        expect { tree.check_invariants! }.to raise_error('b is invalid')
+      end
     end
 
     it 'does not check removed entities' do

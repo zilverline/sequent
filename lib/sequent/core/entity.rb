@@ -136,7 +136,7 @@ module Sequent
           self.child_declarations = [*child_declarations, declaration].freeze
 
           define_method(name) do
-            children = aggregate_root.__send__(:children_of, children_key, declaration.entity_class)
+            children = sequent_entity_registry.children_of(self, declaration.entity_class)
             single ? children.each_value.first : Entities.new(children)
           end
         end

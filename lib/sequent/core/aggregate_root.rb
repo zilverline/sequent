@@ -63,13 +63,24 @@ module Sequent
       include Entity
       include Helpers::UniqueKeys
       include SnapshotConfiguration
-      include EntityRegistry
       extend ActiveSupport::DescendantsTracker
 
       # +stored_sequence_number+ is the sequence number of the last event of this aggregate in the event store, as far
       # as this instance knows, or 0 when it has none.
       attr_reader :id, :uncommitted_events, :sequence_number, :stored_sequence_number
       attr_accessor :latest_snapshot_sequence_number
+
+      ##
+      # Resolves and checks the +children+ and +child+ declarations of this aggregate root and its
+      # entities. This happens on first use, so calling it is only needed to check them earlier.
+      #
+      def self.check_entities!
+        entity_configuration
+      end
+
+      def self.entity_configuration # :nodoc:
+        @entity_configuration ||= EntityConfiguration.new(self)
+      end
 
       def self.load_from_history(stream, events)
         first, *rest = events
@@ -133,10 +144,18 @@ module Sequent
         aggregate_root
       end
 
-      # Checks the invariants of the entities of this aggregate, then those of the aggregate root itself, which can
-      # then rely on the state of each entity being valid.
+      def entity(id)
+        sequent_entity_registry.entity(id)
+      end
+
+      def fetch_entity(id)
+        sequent_entity_registry.fetch(id)
+      end
+
+      # Checks the invariants of the entities of this aggregate, the children of an entity before the entity, and then
+      # those of the aggregate root itself. Each can then rely on the state of its children being valid.
       def check_invariants!
-        sequent_entities.each_value(&:invariants!)
+        sequent_entity_registry.check_invariants!
         invariants!
       end
 
@@ -181,7 +200,7 @@ module Sequent
 
       def take_snapshot
         fail "snapshots not supported by #{self.class}" unless self.class.snapshots_enabled?
-        fail "#{self} cannot take a snapshot while it handles an event" if handling_event?
+        fail "#{self} cannot take a snapshot while it handles an event" if sequent_entity_registry.handling_event?
 
         build_event SnapshotEvent,
                     snapshot_version: self.class.snapshot_version,
@@ -189,8 +208,9 @@ module Sequent
       end
 
       def apply_event(event)
-        handling_event do
-          route_to_entities(event, take_applying_entity)
+        registry = sequent_entity_registry
+        registry.handling_event do
+          registry.route(event, take_applying_entity)
           handle_message(event)
         end
         @sequence_number = event.sequence_number + 1
@@ -226,6 +246,28 @@ module Sequent
       end
 
       private
+
+      ##
+      # Adds an entity of +entity_class+ with +id+ to the aggregate while it handles an event, without
+      # an event of the entity: for example from a handler of an event of the aggregate root that
+      # holds the state of several entities. +initialize+ does not run, so the block, which runs on
+      # the entity, sets its state, the id of its parent included. Returns the entity.
+      #
+      def add_entity(entity_class, id, &)
+        sequent_entity_registry.add(entity_class, id, &)
+      end
+
+      ##
+      # Removes the entity with +id+ from the aggregate while it handles an event, without an event of
+      # the entity. Returns the entity.
+      #
+      def remove_entity(id)
+        sequent_entity_registry.remove(id)
+      end
+
+      def sequent_entity_registry
+        @sequent_entity_registry ||= AggregateEntity::Registry.new(self)
+      end
 
       # The entity is passed in an instance variable so +apply+ and +apply_event+, which subclasses may
       # override, keep their signatures.

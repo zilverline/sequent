@@ -131,7 +131,7 @@ end
 The [AggregateRepository](aggregate-repository.html) checks it after loading the AggregateRoot from the event store,
 and when committing an AggregateRoot that has uncommitted events, before these events are stored. It does so by
 calling `check_invariants!`, which first calls `invariants!` on each [entity](aggregate-entity.html) of the
-AggregateRoot, and then on the AggregateRoot itself.
+AggregateRoot, the children of an entity before the entity, and then on the AggregateRoot itself.
 Any `StandardError` raised is passed to the `aggregate_invariant_violation_handler` of the
 [configuration](configuration.html), together with the AggregateRoot and the phase, `:load` or `:commit`. By default
 it raises a `Sequent::Core::AggregateInvariantViolationError` with the `aggregate_type`, `aggregate_id` and `phase`,

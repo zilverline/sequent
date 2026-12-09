@@ -70,192 +70,6 @@ module Sequent
     end
 
     ##
-    # Keeps the entities of an aggregate root by their id, which is unique within the aggregate. Every
-    # event is routed to the entity classes that handle it, and to the entity with the id in the
-    # event's +entity_id+ attribute, before the handlers of the aggregate root run. See AggregateEntity.
-    #
-    module EntityRegistry
-      EMPTY = {}.freeze
-
-      module ClassMethods
-        ##
-        # Resolves and checks the +children+ and +child+ declarations of this aggregate root and its
-        # entities. This happens on first use, so calling it is only needed to check them earlier.
-        #
-        def check_entities!
-          entity_configuration
-        end
-
-        def entity_configuration # :nodoc:
-          @entity_configuration ||= EntityConfiguration.new(self)
-        end
-      end
-
-      def self.included(host_class)
-        host_class.extend(ClassMethods)
-      end
-
-      def entity(id)
-        sequent_entities[id]
-      end
-
-      def fetch_entity(id)
-        sequent_entities.fetch(id) { fail "#{self} has no entity #{id}" }
-      end
-
-      private
-
-      ##
-      # Adds an entity of +entity_class+ with +id+ to the aggregate while it handles an event, without
-      # an event of the entity: for example from a handler of an event of the aggregate root that
-      # holds the state of several entities. +initialize+ does not run, so the block, which runs on
-      # the entity, sets its state, the id of its parent included. Returns the entity.
-      #
-      def add_entity(entity_class, id, &block)
-        fail "#{self} can only add an entity while it handles an event" unless handling_event?
-        unless self.class.entity_configuration.contains?(entity_class)
-          fail "#{self.class} does not contain #{entity_class}"
-        end
-        fail "#{self} already has an entity #{id}" if sequent_entities.key?(id)
-
-        entity = entity_class.allocate
-        entity.__send__(:attach, self, id)
-        entity.instance_exec(&block) if block
-        add_child(entity)
-        sequent_entities[id] = entity
-      end
-
-      ##
-      # Removes the entity with +id+ from the aggregate while it handles an event, without an event of
-      # the entity. Returns the entity.
-      #
-      def remove_entity(id)
-        fail "#{self} can only remove an entity while it handles an event" unless handling_event?
-
-        entity = sequent_entities.fetch(id) { fail "#{self} has no entity #{id} to remove" }
-        fail "#{entity} still has children and cannot be removed" if children?(id)
-
-        sequent_entities.delete(id)
-        remove_child(entity.parent_id, entity)
-        entity
-      end
-
-      # Not kept while no event is handled, so a snapshot does not contain it.
-      def handling_event
-        handling = handling_event?
-        @sequent_handling_event = true
-        yield
-      ensure
-        remove_instance_variable(:@sequent_handling_event) if !handling && handling_event?
-      end
-
-      def handling_event?
-        instance_variable_defined?(:@sequent_handling_event)
-      end
-
-      def aggregate_root
-        self
-      end
-
-      def children_key
-        nil
-      end
-
-      def sequent_entities
-        @sequent_entities ||= {}
-      end
-
-      # Parent id (nil for the aggregate root) => entity class => id => entity
-      def sequent_children
-        @sequent_children ||= {}
-      end
-
-      def children_of(parent_id, entity_class)
-        sequent_children.dig(parent_id, entity_class) || EMPTY
-      end
-
-      def children?(parent_id)
-        sequent_children.key?(parent_id)
-      end
-
-      # +applying_entity+ is the entity that applies the event, if any. When that is the +created_by+
-      # event, from its +initialize+, that instance is added to the aggregate, while a +created_by+
-      # event loaded from the event store allocates a new one.
-      def route_to_entities(event, applying_entity)
-        self.class.entity_configuration.entity_classes.each do |entity_class|
-          next unless entity_class.routes?(event)
-
-          id_attribute = entity_class.entity_id_attribute
-          unless event.respond_to?(id_attribute)
-            fail "#{event.class} has no attribute #{id_attribute} to route it to a #{entity_class} of #{self}"
-          end
-
-          route_to_entity(entity_class, event.public_send(id_attribute), event, applying_entity)
-        end
-      end
-
-      def route_to_entity(entity_class, id, event, applying_entity)
-        if entity_class.creates?(event)
-          fail "#{self} already has an entity #{id}" if sequent_entities.key?(id)
-
-          entity = applying_entity.instance_of?(entity_class) ? applying_entity : entity_class.allocate
-          entity.__send__(:attach, self, id)
-          sequent_entities[id] = entity
-        else
-          entity = sequent_entities.fetch(id) { fail "#{self} has no entity #{id} to handle #{event.class}" }
-          fail "#{self} has no #{entity_class} #{id} to handle #{event.class}" unless entity.instance_of?(entity_class)
-
-          parent_id_before = entity.parent_id
-        end
-
-        removes = entity_class.removes?(event)
-        fail "#{entity} still has children and cannot be removed by #{event.class}" if removes && children?(id)
-
-        entity.handle_message(event)
-        return unless sequent_entities[id].equal?(entity)
-
-        if removes
-          sequent_entities.delete(id)
-          remove_child(parent_id_before, entity)
-        elsif entity_class.creates?(event)
-          add_child(entity)
-        elsif entity.parent_id != parent_id_before
-          remove_child(parent_id_before, entity)
-          add_child(entity)
-        end
-      end
-
-      def add_child(entity)
-        parent_id = entity.parent_id
-        parent = parent_id.nil? ? self : sequent_entities[parent_id]
-        fail "#{self} has no entity #{parent_id} as parent of #{entity}" if parent.nil?
-
-        declaration = self.class.entity_configuration.declaration(entity.class, parent.class)
-        fail "#{entity} cannot be a child of #{parent}" if declaration.nil?
-        if declaration.single? && children_of(parent_id, entity.class).any?
-          fail "#{parent} already has its #{declaration.name}"
-        end
-
-        ancestor = parent
-        while ancestor.is_a?(AggregateEntity)
-          fail "#{entity} cannot be a descendant of itself" if ancestor.equal?(entity)
-
-          ancestor = ancestor.parent
-        end
-
-        ((sequent_children[parent_id] ||= {})[entity.class] ||= {})[entity.id] = entity
-      end
-
-      def remove_child(parent_id, entity)
-        of_parent = sequent_children.fetch(parent_id)
-        of_class = of_parent.fetch(entity.class)
-        of_class.delete(entity.id)
-        of_parent.delete(entity.class) if of_class.empty?
-        sequent_children.delete(parent_id) if of_parent.empty?
-      end
-    end
-
-    ##
     # Base class for the entities inside an aggregate. An entity applies its own events, which the
     # aggregate root stores and routes back to the entity when the aggregate is loaded:
     #
@@ -430,16 +244,194 @@ module Sequent
         @sequent_attached == true
       end
 
-      def children_key
-        id
-      end
-
       def add_entity(...)
-        aggregate_root.__send__(:add_entity, ...)
+        sequent_entity_registry.add(...)
       end
 
       def remove_entity(id)
-        aggregate_root.__send__(:remove_entity, id)
+        sequent_entity_registry.remove(id)
+      end
+
+      def sequent_entity_registry
+        aggregate_root.__send__(:sequent_entity_registry)
+      end
+    end
+
+    class AggregateEntity
+      ##
+      # The entities of an aggregate root by their id, which is unique within the aggregate, and the
+      # children of each parent. Every event is routed to the entity classes that handle it, and to the
+      # entity with the id in the event's +entity_id+ attribute, before the handlers of the aggregate
+      # root run. The aggregate root holds one, so a snapshot contains it with the entities.
+      #
+      # @api private
+      class Registry # :nodoc:
+        EMPTY = {}.freeze
+
+        def initialize(aggregate_root)
+          @aggregate_root = aggregate_root
+          @entities = {}
+          # Parent id (nil for the aggregate root) => entity class => id => entity
+          @children = {}
+        end
+
+        def entity(id)
+          @entities[id]
+        end
+
+        def fetch(id)
+          @entities.fetch(id) { fail "#{@aggregate_root} has no entity #{id}" }
+        end
+
+        def children_of(parent, entity_class)
+          @children.dig(parent_id_of(parent), entity_class) || EMPTY
+        end
+
+        # Not kept while no event is handled, so a snapshot does not contain it.
+        def handling_event
+          handling = handling_event?
+          @handling_event = true
+          yield
+        ensure
+          remove_instance_variable(:@handling_event) if !handling && handling_event?
+        end
+
+        def handling_event?
+          instance_variable_defined?(:@handling_event)
+        end
+
+        def add(entity_class, id, &block)
+          fail "#{@aggregate_root} can only add an entity while it handles an event" unless handling_event?
+          fail "#{@aggregate_root.class} does not contain #{entity_class}" unless configuration.contains?(entity_class)
+          fail "#{@aggregate_root} already has an entity #{id}" if @entities.key?(id)
+
+          entity = entity_class.allocate
+          attach(entity, id)
+          entity.instance_exec(&block) if block
+          add_child(entity)
+          @entities[id] = entity
+        end
+
+        def remove(id)
+          fail "#{@aggregate_root} can only remove an entity while it handles an event" unless handling_event?
+
+          entity = @entities.fetch(id) { fail "#{@aggregate_root} has no entity #{id} to remove" }
+          fail "#{entity} still has children and cannot be removed" if children?(id)
+
+          @entities.delete(id)
+          remove_child(entity.parent_id, entity)
+          entity
+        end
+
+        # +applying_entity+ is the entity that applies the event, if any. When that is the +created_by+
+        # event, from its +initialize+, that instance is added to the aggregate, while a +created_by+
+        # event loaded from the event store allocates a new one.
+        def route(event, applying_entity)
+          configuration.entity_classes.each do |entity_class|
+            next unless entity_class.routes?(event)
+
+            id_attribute = entity_class.entity_id_attribute
+            unless event.respond_to?(id_attribute)
+              fail "#{event.class} has no attribute #{id_attribute} to route it to a #{entity_class} of " \
+                   "#{@aggregate_root}"
+            end
+
+            route_to_entity(entity_class, event.public_send(id_attribute), event, applying_entity)
+          end
+        end
+
+        def check_invariants!
+          check_invariants_of_children(nil)
+        end
+
+        private
+
+        def configuration
+          @aggregate_root.class.entity_configuration
+        end
+
+        def parent_id_of(parent)
+          parent.equal?(@aggregate_root) ? nil : parent.id
+        end
+
+        def attach(entity, id)
+          entity.__send__(:attach, @aggregate_root, id)
+        end
+
+        def children?(parent_id)
+          @children.key?(parent_id)
+        end
+
+        def check_invariants_of_children(parent_id)
+          @children.fetch(parent_id, EMPTY).each_value do |of_class|
+            of_class.each_value do |entity|
+              check_invariants_of_children(entity.id)
+              entity.invariants!
+            end
+          end
+        end
+
+        def route_to_entity(entity_class, id, event, applying_entity)
+          if entity_class.creates?(event)
+            fail "#{@aggregate_root} already has an entity #{id}" if @entities.key?(id)
+
+            entity = applying_entity.instance_of?(entity_class) ? applying_entity : entity_class.allocate
+            attach(entity, id)
+            @entities[id] = entity
+          else
+            entity = @entities.fetch(id) { fail "#{@aggregate_root} has no entity #{id} to handle #{event.class}" }
+            unless entity.instance_of?(entity_class)
+              fail "#{@aggregate_root} has no #{entity_class} #{id} to handle #{event.class}"
+            end
+
+            parent_id_before = entity.parent_id
+          end
+
+          removes = entity_class.removes?(event)
+          fail "#{entity} still has children and cannot be removed by #{event.class}" if removes && children?(id)
+
+          entity.handle_message(event)
+          return unless @entities[id].equal?(entity)
+
+          if removes
+            @entities.delete(id)
+            remove_child(parent_id_before, entity)
+          elsif entity_class.creates?(event)
+            add_child(entity)
+          elsif entity.parent_id != parent_id_before
+            remove_child(parent_id_before, entity)
+            add_child(entity)
+          end
+        end
+
+        def add_child(entity)
+          parent_id = entity.parent_id
+          parent = parent_id.nil? ? @aggregate_root : @entities[parent_id]
+          fail "#{@aggregate_root} has no entity #{parent_id} as parent of #{entity}" if parent.nil?
+
+          declaration = configuration.declaration(entity.class, parent.class)
+          fail "#{entity} cannot be a child of #{parent}" if declaration.nil?
+          if declaration.single? && @children.dig(parent_id, entity.class)&.any?
+            fail "#{parent} already has its #{declaration.name}"
+          end
+
+          ancestor = parent
+          while ancestor.is_a?(AggregateEntity)
+            fail "#{entity} cannot be a descendant of itself" if ancestor.equal?(entity)
+
+            ancestor = ancestor.parent
+          end
+
+          ((@children[parent_id] ||= {})[entity.class] ||= {})[entity.id] = entity
+        end
+
+        def remove_child(parent_id, entity)
+          of_parent = @children.fetch(parent_id)
+          of_class = of_parent.fetch(entity.class)
+          of_class.delete(entity.id)
+          of_parent.delete(entity.class) if of_class.empty?
+          @children.delete(parent_id) if of_parent.empty?
+        end
       end
     end
   end
