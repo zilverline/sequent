@@ -46,6 +46,13 @@ describe Sequent::Generator::Project do
     expect(Pathname.new('blog-with_special-symbols/.ruby-version')).to exist
   end
 
+  it 'copies the event store migrations and no other files of the gem into db' do
+    execute
+    expect(Dir.children('blog-with_special-symbols/db')).to contain_exactly('database.yml', 'migrate')
+    expect(Dir.children('blog-with_special-symbols/db/migrate'))
+      .to include('20250101000000_sequent_initial_schema.rb', 'sequent', '20250819140000_create_post_records.rb')
+  end
+
   it 'names the app' do
     execute
     expect(Pathname('blog-with_special-symbols/my_app.rb')).not_to exist

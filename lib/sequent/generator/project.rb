@@ -27,7 +27,8 @@ module Sequent
       end
 
       def copy_files
-        ['.ruby-version', 'db'].each do |file|
+        ['.ruby-version', 'db/migrate'].each do |file|
+          FileUtils.mkdir_p(File.dirname("#{path}/#{file}"))
           FileUtils.copy_entry(File.expand_path("../../../#{file}", __dir__), "#{path}/#{file}")
         end
         FileUtils.copy_entry(File.expand_path('template_project', __dir__), path)

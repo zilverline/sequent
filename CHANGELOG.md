@@ -331,6 +331,9 @@ same API behaves differently), `Deprecated:`, `Feature:` and `Bug:`.
   to the database of `SEQUENT_ENV`, so code outside the specs and rake
   tasks, like a web app, no longer needs to connect itself, and its
   `post_records` migration defines `up` and `down` instead of `change`.
+  Its `db` directory holds `database.yml` and the migrations only, no
+  longer Sequent's own `structure.sql`, `sequent_schema.rb` and the SQL
+  files of the Sequent 8 event store.
   See [Migrations](https://www.sequent.io/docs/concepts/migrations.html).
 
 - Breaking: storing events no longer starts a subtransaction to report
