@@ -197,3 +197,50 @@ equal to another aggregate root of the same class with the same id. Both can be 
 Entities are part of the state of the aggregate root, so a [snapshot](snapshotting.html) contains
 them. A change to the state of an entity changes the snapshot format just like a change to the
 aggregate root does, and requires a new snapshot `version`.
+
+## Nesting the entities in the aggregate root
+
+The entity classes can be nested in the class of their aggregate root. The aggregate root is then
+the namespace of the aggregate:
+
+```ruby
+# invoice.rb
+class Invoice < Sequent::AggregateRoot
+  children :lines, 'Line'
+end
+
+# invoice/line.rb
+class Invoice
+  class Line < Sequent::AggregateEntity
+    children :discounts, 'Discount'
+  end
+  private_constant :Line
+end
+
+# invoice/discount.rb
+class Invoice
+  class Discount < Sequent::AggregateEntity
+  end
+  private_constant :Discount
+end
+```
+
+- Each entity has a file of its own, in a directory named after the aggregate root.
+- An entity file reopens `class Invoice` without a superclass. Only `invoice.rb` says
+  `< Sequent::AggregateRoot`.
+- `invoice.rb` must be loaded before the entity files. Otherwise `class Invoice` in an entity file
+  creates `Invoice` as a subclass of `Object`, and loading `invoice.rb` fails with
+  `superclass mismatch for class Invoice`. Zeitwerk loads `invoice.rb` as soon as an entity file
+  refers to `Invoice`, so it loads the files in the right order. `Dir.glob('**/*.rb')` does not: it
+  returns `invoice/line.rb` before `invoice.rb`, because `invoice` sorts before `invoice.rb`.
+  Without Zeitwerk, start each entity file with `require_relative '../invoice'`.
+- Write `class Invoice` and `class Line` on separate lines, not `class Invoice::Line`. The short
+  form leaves `Invoice` out of the lexical scope, so the code in `Line` cannot refer to `Discount`
+  by its short name.
+- `private_constant :Line` stops code outside `Invoice` from referring to `Invoice::Line`: it raises
+  a `NameError`. That code can still use the entities the aggregate root returns, like
+  `invoice.lines`. Inside the aggregate, `Line` works as usual: `children` finds it by name or by
+  class, and snapshots contain its instances.
+- Keep the events, commands and value objects at the top level, not in the aggregate root.
+  Projectors, workflows and other code refer to them, and the event store stores the class name of
+  every event.
