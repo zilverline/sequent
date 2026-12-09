@@ -52,33 +52,7 @@ module Sequent
       end
 
       def register_snapshot_versions!
-        connection.exec_update(<<~SQL, 'register_snapshot_versions', [snapshot_version_by_type.to_json])
-          WITH existing_versions AS (
-            SELECT s.aggregate_id,
-                   s.aggregate_type_id,
-                   MAX(snapshot_sequence_number_high_water_mark) AS snapshot_sequence_number_high_water_mark,
-                   MAX(snapshot_outdated_at) AS snapshot_outdated_at,
-                   array_agg(snapshot_version) AS existing_snapshot_versions
-              FROM aggregates_that_need_snapshots s
-             GROUP BY 1, 2
-          )
-          INSERT INTO aggregates_that_need_snapshots (
-                        aggregate_id,
-                        aggregate_type_id,
-                        snapshot_sequence_number_high_water_mark,
-                        snapshot_outdated_at,
-                        snapshot_version
-                      )
-          SELECT s.aggregate_id,
-                 s.aggregate_type_id,
-                 s.snapshot_sequence_number_high_water_mark,
-                 COALESCE(s.snapshot_outdated_at, NOW()),
-                 ($1::jsonb->(t.type))::integer
-            FROM existing_versions s
-            JOIN aggregate_types t ON s.aggregate_type_id = t.id
-           WHERE ($1::jsonb->(t.type))::integer <> ALL (s.existing_snapshot_versions)
-              ON CONFLICT (aggregate_id, snapshot_version) DO NOTHING;
-        SQL
+        call_procedure(connection, 'register_snapshot_versions', [snapshot_version_by_type.to_json])
       end
 
       # Higher versions are kept, since a deployment running newer code may still use them.
@@ -117,21 +91,8 @@ module Sequent
       # +AggregateRepository+ based on the aggregate's
       # +snapshot_threshold+.
       def mark_aggregate_for_snapshotting(aggregate_id, snapshot_version:, snapshot_outdated_at: Time.now)
-        sql = <<~EOS
-          INSERT INTO aggregates_that_need_snapshots AS row (
-                        aggregate_id,
-                        aggregate_type_id,
-                        snapshot_version,
-                        snapshot_outdated_at
-                      )
-          VALUES ($1, (SELECT aggregate_type_id FROM aggregates WHERE aggregate_id = $1), $2, $3)
-              ON CONFLICT (aggregate_id, snapshot_version) DO UPDATE
-             SET snapshot_outdated_at = LEAST(row.snapshot_outdated_at, EXCLUDED.snapshot_outdated_at),
-                 snapshot_scheduled_at = NULL
-        EOS
-
-        connection.exec_update(
-          sql,
+        call_procedure(
+          connection,
           'mark_aggregate_for_snapshotting',
           [aggregate_id, snapshot_version, snapshot_outdated_at],
         )

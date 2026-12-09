@@ -424,6 +424,13 @@ same API behaves differently), `Deprecated:`, `Feature:` and `Bug:`.
 - Feature: attributes can be typed with anonymous classes and any other
   type whose `to_s` is not a constant path.
 
+- Feature: `register_snapshot_versions!` and
+  `mark_aggregate_for_snapshotting` call the new stored procedures
+  `register_snapshot_versions` and `mark_aggregate_for_snapshotting`, so
+  every insert into `aggregates_that_need_snapshots` goes through a
+  stored procedure, as the inserts when storing events and snapshots
+  already did. Requires running the Sequent migrations.
+
 - Bug: the `on_progress` callback of a replay received `nil` for the
   aggregate id of every replayed event, since the replay only selects
   the event type and JSON. The ids are taken from the events.

@@ -332,6 +332,29 @@ $$;
 
 
 --
+-- Name: mark_aggregate_for_snapshotting(uuid, integer, timestamp with time zone); Type: PROCEDURE; Schema: sequent_schema; Owner: -
+--
+
+CREATE PROCEDURE sequent_schema.mark_aggregate_for_snapshotting(IN _aggregate_id uuid, IN _snapshot_version integer, IN _snapshot_outdated_at timestamp with time zone)
+    LANGUAGE plpgsql
+    SET search_path TO 'sequent_schema'
+    AS $$
+BEGIN
+  INSERT INTO aggregates_that_need_snapshots AS row (aggregate_id, aggregate_type_id, snapshot_version, snapshot_outdated_at)
+  VALUES (
+    _aggregate_id,
+    (SELECT aggregate_type_id FROM aggregates WHERE aggregate_id = _aggregate_id),
+    _snapshot_version,
+    _snapshot_outdated_at
+  )
+      ON CONFLICT (aggregate_id, snapshot_version) DO UPDATE
+     SET snapshot_outdated_at = LEAST(row.snapshot_outdated_at, EXCLUDED.snapshot_outdated_at),
+         snapshot_scheduled_at = NULL;
+END;
+$$;
+
+
+--
 -- Name: permanently_delete_commands_without_events(uuid); Type: PROCEDURE; Schema: sequent_schema; Owner: -
 --
 
@@ -373,6 +396,44 @@ BEGIN
   DELETE FROM aggregates
    USING jsonb_array_elements_text(_aggregate_ids) AS ids (id)
    WHERE aggregates.aggregate_id = ids.id::uuid;
+END;
+$$;
+
+
+--
+-- Name: register_snapshot_versions(jsonb); Type: PROCEDURE; Schema: sequent_schema; Owner: -
+--
+
+CREATE PROCEDURE sequent_schema.register_snapshot_versions(IN _snapshot_version_by_type jsonb)
+    LANGUAGE plpgsql
+    SET search_path TO 'sequent_schema'
+    AS $$
+BEGIN
+  WITH existing_versions AS (
+    SELECT s.aggregate_id,
+           s.aggregate_type_id,
+           MAX(snapshot_sequence_number_high_water_mark) AS snapshot_sequence_number_high_water_mark,
+           MAX(snapshot_outdated_at) AS snapshot_outdated_at,
+           array_agg(snapshot_version) AS existing_snapshot_versions
+      FROM aggregates_that_need_snapshots s
+     GROUP BY 1, 2
+  )
+  INSERT INTO aggregates_that_need_snapshots (
+                aggregate_id,
+                aggregate_type_id,
+                snapshot_sequence_number_high_water_mark,
+                snapshot_outdated_at,
+                snapshot_version
+              )
+  SELECT s.aggregate_id,
+         s.aggregate_type_id,
+         s.snapshot_sequence_number_high_water_mark,
+         COALESCE(s.snapshot_outdated_at, NOW()),
+         (_snapshot_version_by_type->(t.type))::integer
+    FROM existing_versions s
+    JOIN aggregate_types t ON s.aggregate_type_id = t.id
+   WHERE (_snapshot_version_by_type->(t.type))::integer <> ALL (s.existing_snapshot_versions)
+      ON CONFLICT (aggregate_id, snapshot_version) DO NOTHING;
 END;
 $$;
 
@@ -1736,6 +1797,7 @@ ALTER TABLE ONLY sequent_schema.snapshot_records
 SET search_path TO public,view_schema,sequent_schema;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261209083143'),
 ('20261208112533'),
 ('20261208105103'),
 ('20261207123426'),
