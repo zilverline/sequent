@@ -125,7 +125,9 @@ RSpec.describe 'stored procedures in db/migrate/sequent' do
 
   it 'are installed at their highest version by the newest migration that installs them' do
     newest_installs = rules.sql_file_references.select(&:in_up).group_by(&:name).transform_values do |references|
-      newest_migration = references.map(&:migration).max_by { |migration| File.basename(migration).to_i }
+      newest_migration = references.map(&:migration).max_by do |migration|
+        Integer(File.basename(migration)[/\A\d+/], 10)
+      end
       references.select { |reference| reference.migration == newest_migration }.last
     end
 

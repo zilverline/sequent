@@ -21,13 +21,16 @@ the message and attribute matchers are older.
 Don't convert input leniently: `to_i` reads `"abc"` as 0 and `"7x"` as 7, and `to_f` and `Time.parse` accept as much.
 A stored value must be the JSON form of its declared type, and anything else fails (#600). Match a string that must
 hold a number against its digits before `Integer(value, 10)`, as the rake tasks in
-`lib/sequent/rake/migration_tasks.rb` do with their arguments.
+`lib/sequent/rake/migration_tasks.rb` do with their arguments. RuboCop's `Lint/NumberConversion` flags `to_i`, `to_f`
+and similar; disable it inline only where leniency is the documented behaviour, as in `Integer.deserialize_from_json`.
 
 ### Time
 
 Set a time that ends up in an event or command to `Sequent.now`. It is `Time.now` cut off at the `time_precision`
 events are stored with, so the aggregate applies the same time that projectors see later. Measure a duration with
-`Process.clock_gettime(Process::CLOCK_MONOTONIC)`, since `Time.now` follows adjustments of the system clock.
+`Process.clock_gettime(Process::CLOCK_MONOTONIC)`, since `Time.now` follows adjustments of the system clock. The
+`Sequent/TimeNow` cop in `cops/` flags `Time.now`, `Date.today` and their variants in `lib/`; other stored times in
+`lib/`, such as those of the snapshot bookkeeping, use `Sequent.now` too.
 
 ### Errors
 
@@ -146,7 +149,8 @@ has to act on, a section of `docs/docs/upgrade-guide.md`.
 ## Enforced by tooling
 
 - RuboCop runs in CI at the version pinned in `sequent.gemspec`, and any offense fails the build. Its configuration
-  is `.rubocop.yml`.
+  is `.rubocop.yml`; Sequent's own cops are in `cops/`, each with a spec in `spec/cops/`.
+- The specs in `spec/codebase/` check the rules above that they name.
 - CI runs the specs in random order.
 - The minimum Ruby and ActiveRecord versions are in `sequent.gemspec`; `.github/workflows/rspec.yml` tests the
   supported Ruby versions and the minimum PostgreSQL version. Raise a minimum there, in a `Requirement:` changelog
