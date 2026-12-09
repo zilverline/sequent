@@ -225,21 +225,25 @@ module AggregateEntitySpec
 
   class SpecialLine < Line; end
 
-  class ItemAdded < Sequent::Event
-    attrs item_id: String
-  end
-
-  class Order < Sequent::AggregateRoot
-    enable_snapshots default_threshold: 100
-
-    children :lines, 'Line'
-
-    def add_line(line_id, amount)
-      Line.new(self, line_id, amount)
+  module Orders
+    class LineAdded < Sequent::Event
+      attrs line_id: String, amount: Integer
     end
-  end
 
-  class Order
+    class DiscountAdded < Sequent::Event
+      attrs discount_id: String, line_id: String, percentage: Integer
+    end
+
+    class Order < Sequent::AggregateRoot
+      enable_snapshots default_threshold: 100
+
+      children :lines, 'Line'
+
+      def add_line(line_id, amount)
+        Line.new(self, line_id, amount)
+      end
+    end
+
     class Line < Sequent::AggregateEntity
       attr_reader :amount
 
@@ -260,9 +264,7 @@ module AggregateEntitySpec
       end
     end
     private_constant :Line
-  end
 
-  class Order
     class Discount < Sequent::AggregateEntity
       attr_reader :percentage
 
@@ -282,7 +284,11 @@ module AggregateEntitySpec
     private_constant :Discount
   end
 
-  class Basket < Sequent::AggregateRoot
+  module Baskets
+    class ItemAdded < Sequent::Event
+      attrs item_id: String
+    end
+
     class Item < Sequent::AggregateEntity
       entity_id :item_id, created_by: ItemAdded
 
@@ -293,10 +299,12 @@ module AggregateEntitySpec
     end
     private_constant :Item
 
-    children :items, Item
+    class Basket < Sequent::AggregateRoot
+      children :items, Item
 
-    def add_item(item_id)
-      Item.new(self, item_id)
+      def add_item(item_id)
+        Item.new(self, item_id)
+      end
     end
   end
 
@@ -681,20 +689,20 @@ describe Sequent::Core::AggregateEntity do
     end
   end
 
-  context 'entities nested in their aggregate root as private constants' do
+  context 'an aggregate grouped in a module' do
     let(:order_id) { Sequent.new_uuid }
-    let(:order) { AggregateEntitySpec::Order.new(order_id) }
+    let(:order) { AggregateEntitySpec::Orders::Order.new(order_id) }
     let!(:line) { order.add_line('line-1', 10) }
 
     before { line.add_discount('discount-1', 15) }
 
-    it 'resolves the names of the children in the namespace of the aggregate root' do
-      expect(AggregateEntitySpec::Order.entity_configuration.entity_classes)
-        .to eq([AggregateEntitySpec::Order.const_get(:Line), AggregateEntitySpec::Order.const_get(:Discount)])
+    it 'resolves the names of the children in the module' do
+      expect(AggregateEntitySpec::Orders::Order.entity_configuration.entity_classes)
+        .to eq([AggregateEntitySpec::Orders.const_get(:Line), AggregateEntitySpec::Orders.const_get(:Discount)])
     end
 
     it 'keeps the entity classes out of reach of code outside the aggregate' do
-      expect { AggregateEntitySpec::Order::Line }.to raise_error(NameError, /private constant/)
+      expect { AggregateEntitySpec::Orders::Line }.to raise_error(NameError, /private constant/)
     end
 
     it 'returns entities that code outside the aggregate can use' do
@@ -704,7 +712,7 @@ describe Sequent::Core::AggregateEntity do
     end
 
     it 'checks the class of the parent' do
-      event = AggregateEntitySpec::DiscountAdded.new(
+      event = AggregateEntitySpec::Orders::DiscountAdded.new(
         aggregate_id: order_id,
         sequence_number: order.sequence_number,
         discount_id: 'discount-2',
@@ -713,22 +721,38 @@ describe Sequent::Core::AggregateEntity do
       )
 
       expect { order.apply_event(event) }
-        .to raise_error(/cannot be a child of AggregateEntitySpec::Order::Discount: discount-1/)
+        .to raise_error(/cannot be a child of AggregateEntitySpec::Orders::Discount: discount-1/)
     end
 
     it 'restores the entities from a snapshot' do
-      restored = AggregateEntitySpec::Order.load_from_history(:stream, [order.take_snapshot])
+      restored = AggregateEntitySpec::Orders::Order.load_from_history(:stream, [order.take_snapshot])
 
-      expect(restored.fetch_entity('line-1')).to be_an_instance_of(AggregateEntitySpec::Order.const_get(:Line))
+      expect(restored.fetch_entity('line-1')).to be_an_instance_of(AggregateEntitySpec::Orders.const_get(:Line))
+      expect(restored.fetch_entity('discount-1').line).to be(restored.fetch_entity('line-1'))
+    end
+
+    it 'stores the aggregate and its events under their full names and loads them again' do
+      repository = Sequent.aggregate_repository
+      repository.add_aggregate(order)
+      repository.commit(Sequent::Core::Command.new(aggregate_id: order_id))
+      repository.clear
+
+      stream, events = Sequent.configuration.event_store.load_events(order_id)
+      expect(stream.aggregate_type).to eq('AggregateEntitySpec::Orders::Order')
+      expect(events.map(&:class))
+        .to eq([AggregateEntitySpec::Orders::LineAdded, AggregateEntitySpec::Orders::DiscountAdded])
+
+      restored = repository.load_aggregate(order_id, AggregateEntitySpec::Orders::Order)
+      expect(restored.lines.map(&:amount)).to eq([10])
       expect(restored.fetch_entity('discount-1').line).to be(restored.fetch_entity('line-1'))
     end
 
     it 'accepts the entity class itself once it is defined' do
-      basket = AggregateEntitySpec::Basket.new(Sequent.new_uuid)
+      basket = AggregateEntitySpec::Baskets::Basket.new(Sequent.new_uuid)
       item = basket.add_item('item-1')
 
-      expect(AggregateEntitySpec::Basket.entity_configuration.entity_classes)
-        .to eq([AggregateEntitySpec::Basket.const_get(:Item)])
+      expect(AggregateEntitySpec::Baskets::Basket.entity_configuration.entity_classes)
+        .to eq([AggregateEntitySpec::Baskets.const_get(:Item)])
       expect(basket.items.to_a).to eq([item])
     end
   end

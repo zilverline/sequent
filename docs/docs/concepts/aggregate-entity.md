@@ -198,49 +198,63 @@ Entities are part of the state of the aggregate root, so a [snapshot](snapshotti
 them. A change to the state of an entity changes the snapshot format just like a change to the
 aggregate root does, and requires a new snapshot `version`.
 
-## Nesting the entities in the aggregate root
+## Grouping an aggregate in a module
 
-The entity classes can be nested in the class of their aggregate root. The aggregate root is then
-the namespace of the aggregate:
+A module named after the aggregate, in the plural, can hold its aggregate root, entities, events
+and commands. The module is then the namespace of the aggregate:
 
 ```ruby
-# invoice.rb
-class Invoice < Sequent::AggregateRoot
-  children :lines, 'Line'
+# invoices/invoice.rb
+module Invoices
+  class Invoice < Sequent::AggregateRoot
+    children :lines, 'Line'
+  end
 end
 
-# invoice/line.rb
-class Invoice
+# invoices/line.rb
+module Invoices
   class Line < Sequent::AggregateEntity
     children :discounts, 'Discount'
   end
   private_constant :Line
 end
 
-# invoice/discount.rb
-class Invoice
+# invoices/discount.rb
+module Invoices
   class Discount < Sequent::AggregateEntity
   end
   private_constant :Discount
 end
+
+# invoices/events.rb
+module Invoices
+  class LineAdded < Sequent::Event
+    attrs line_id: String, amount: Integer
+  end
+end
+
+# invoices/commands.rb
+module Invoices
+  class AddLine < Sequent::Command
+    attrs line_id: String, amount: Integer
+  end
+end
 ```
 
-- Each entity has a file of its own, in a directory named after the aggregate root.
-- An entity file reopens `class Invoice` without a superclass. Only `invoice.rb` says
-  `< Sequent::AggregateRoot`.
-- `invoice.rb` must be loaded before the entity files. Otherwise `class Invoice` in an entity file
-  creates `Invoice` as a subclass of `Object`, and loading `invoice.rb` fails with
-  `superclass mismatch for class Invoice`. Zeitwerk loads `invoice.rb` as soon as an entity file
-  refers to `Invoice`, so it loads the files in the right order. `Dir.glob('**/*.rb')` does not: it
-  returns `invoice/line.rb` before `invoice.rb`, because `invoice` sorts before `invoice.rb`.
-  Without Zeitwerk, start each entity file with `require_relative '../invoice'`.
-- Write `class Invoice` and `class Line` on separate lines, not `class Invoice::Line`. The short
-  form leaves `Invoice` out of the lexical scope, so the code in `Line` cannot refer to `Discount`
-  by its short name.
-- `private_constant :Line` stops code outside `Invoice` from referring to `Invoice::Line`: it raises
-  a `NameError`. That code can still use the entities the aggregate root returns, like
-  `invoice.lines`. Inside the aggregate, `Line` works as usual: `children` finds it by name or by
-  class, and snapshots contain its instances.
-- Keep the events, commands and value objects at the top level, not in the aggregate root.
-  Projectors, workflows and other code refer to them, and the event store stores the class name of
-  every event.
+- The aggregate root keeps the name of the aggregate, `Invoices::Invoice`, so logs, errors and
+  `load_aggregate(id, Invoices::Invoice)` name it.
+- A module can be reopened in any order, so the files have no load order. They need no
+  `require_relative` between them, with Zeitwerk or with a plain `Dir.glob`.
+- Write `module Invoices` with the classes inside it, not `class Invoices::Line`. The short form
+  leaves `Invoices` out of the lexical scope, so the classes cannot refer to each other by their
+  short names.
+- `children :lines, 'Line'` in `Invoices::Invoice` resolves `'Line'` to `Invoices::Line`, because a
+  name is resolved in the namespaces around the declaring class.
+- `private_constant :Line` stops code outside `Invoices` from referring to `Invoices::Line`: it
+  raises a `NameError`. That code can still use the entities the aggregate root returns, like
+  `invoice.lines`. Inside the module, `Line` works as usual: `children` finds it by name or by class,
+  and snapshots contain its instances.
+- Keep the events and commands public. Projectors, workflows and other code refer to them.
+- The event store stores the full class names: `Invoices::Invoice` as the aggregate type and
+  `Invoices::LineAdded` as the event type. Moving an existing aggregate or event into a module
+  renames a stored type, and the events and aggregates already stored keep the old name.
