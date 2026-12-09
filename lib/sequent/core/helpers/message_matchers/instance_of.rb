@@ -4,7 +4,7 @@ module Sequent
   module Core
     module Helpers
       module MessageMatchers
-        InstanceOf = Struct.new(:expected_class) do
+        InstanceOf = Data.define(:expected_class) do
           def matches_message?(message)
             message.instance_of?(expected_class)
           end

@@ -13,8 +13,8 @@ rely on that. Don't guard against subclasses that override `==` with identity or
 
 ### Value classes
 
-Define a new class that only holds values with `Data.define`, as `EventStream` and `ApplyHook` do. The `Struct`s of
-the message and attribute matchers are older.
+Define a class that only holds values with `Data.define`, as `EventStream` and the message matchers do. Use a
+`Struct` only for an object that is changed in place, such as the rows of the replay persistor.
 
 ### Strict values
 

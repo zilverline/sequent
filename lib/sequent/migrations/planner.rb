@@ -5,7 +5,7 @@ require_relative 'errors'
 module Sequent
   module Migrations
     class Planner
-      Plan = Struct.new(:projectors, :migrations) do
+      Plan = Data.define(:projectors, :migrations) do
         def replay_tables
           migrations.select { |m| m.instance_of?(ReplayTable) }
         end

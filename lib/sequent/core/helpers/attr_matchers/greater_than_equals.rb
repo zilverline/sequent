@@ -4,7 +4,7 @@ module Sequent
   module Core
     module Helpers
       module AttrMatchers
-        GreaterThanEquals = Struct.new(:expected_value) do
+        GreaterThanEquals = Data.define(:expected_value) do
           def matches_attr?(actual_value)
             actual_value >= expected_value
           end

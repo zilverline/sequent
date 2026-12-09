@@ -4,8 +4,11 @@ module Sequent
   module Core
     module Helpers
       module MessageMatchers
-        Any = Struct.new(:opts) do
+        # Subclassed so new can also take the except option as keywords, which the new of Data.define rejects.
+        class Any < Data.define(:opts) # rubocop:disable Style/DataInheritance
           include ExceptOpt
+
+          def self.new(opts = nil, **except) = super(opts: opts || except.presence)
 
           def matches_message?(message)
             return false if excluded?(message)

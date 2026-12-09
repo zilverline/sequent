@@ -4,8 +4,11 @@ module Sequent
   module Core
     module Helpers
       module MessageMatchers
-        IsA = Struct.new(:expected_class, :opts) do
+        # Subclassed so new can also take the except option as keywords, which the new of Data.define rejects.
+        class IsA < Data.define(:expected_class, :opts) # rubocop:disable Style/DataInheritance
           include ExceptOpt
+
+          def self.new(expected_class, opts = nil, **except) = super(expected_class:, opts: opts || except.presence)
 
           def matches_message?(message)
             message.is_a?(expected_class) unless excluded?(message)

@@ -48,6 +48,12 @@ same API behaves differently), `Deprecated:`, `Feature:` and `Bug:`.
 - Breaking: `Persistor#commit` and `Projector#commit` are renamed to `flush`.
   Custom persistors must implement `flush`.
 
+- Breaking: the message matchers (`any`, `is_a`, `has_attrs`,
+  `instance_of`), the attribute matchers (`eq`, `neq`, `gt`, `gte`, `lt`,
+  `lte`), `Planner::Plan` and the dry run results are `Data` classes
+  instead of `Struct`s. They are frozen and have no setters, `to_a` or
+  `each`; creating and reading them works as before.
+
 - Breaking: creating an event, command or value object with attributes
   it does not declare always fails with an `UnknownAttributeError`, and
   the `strict_check_attributes_on_apply_events` setting is removed.

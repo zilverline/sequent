@@ -4,7 +4,7 @@ module Sequent
   module Core
     module Helpers
       module AttrMatchers
-        NotEquals = Struct.new(:expected_value) do
+        NotEquals = Data.define(:expected_value) do
           def matches_attr?(actual_value)
             actual_value != expected_value
           end
