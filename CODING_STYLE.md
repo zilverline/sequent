@@ -95,6 +95,9 @@ has by the name after the timestamp, so never rename a migration that is on mast
 `rake sequent:db:migrate` writes. `spec/codebase/stored_procedures_spec.rb` checks that the procedure files, the
 migrations and `db/structure.sql` agree.
 
+A migration that sets a search path defines `up` and `down`, not `change`: ActiveRecord runs the inverse of a `change`
+after `with_search_path` has restored the search path, so a rollback would change a table in another schema.
+
 Applications run the migrations before they deploy the new code, so the Ruby of the previous release runs against
 the new procedures for a while. Keep a procedure that this Ruby still calls, as `delete_all_snapshots` was kept when
 `SnapshotStore` stopped calling it.
