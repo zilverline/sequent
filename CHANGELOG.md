@@ -8,10 +8,12 @@ same API behaves differently), `Deprecated:`, `Feature:` and `Bug:`.
 - Requirement: Sequent requires PostgreSQL 16.13 or later.
 
 - Requirement: Ruby 3.4 or later (was 3.2) and ActiveRecord and
-  ActiveModel 8.1.3 or later (was 7.1.3), since the older versions are
+  ActiveModel 8.1.4 or later (was 7.1.3), since the older versions are
   no longer supported, the new runtime dependency `prism` and json 2.10
   or later. Ruby 4 is supported. Before 8.1.3, `insert_all!` fails on a
-  view whose record class sets a primary key.
+  view whose record class sets a primary key, and before 8.1.4
+  ActiveSupport cannot decode JSON with json 3, so reading a `jsonb`
+  column fails with an `ArgumentError`.
 
 - Requirement: install and run the new event store migrations using
   `rake sequent:install:migrations` and `rake sequent:db:migrate`. They
