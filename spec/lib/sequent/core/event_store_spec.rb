@@ -216,6 +216,24 @@ describe Sequent::Core::EventStore do
       end
     end
 
+    it 'keeps the earliest outdated time when marking an aggregate for snapshotting again' do
+      [Time.parse('2024-03-01T10:00:00Z'), Time.parse('2024-03-01T11:00:00Z')].each do |snapshot_outdated_at|
+        event_store.mark_aggregate_for_snapshotting(
+          aggregate_id,
+          snapshot_version: MyAggregate.snapshot_version,
+          snapshot_outdated_at:,
+        )
+      end
+
+      expect(
+        ActiveRecord::Base.connection.select_value(
+          'SELECT snapshot_outdated_at FROM aggregates_that_need_snapshots WHERE aggregate_id = $1',
+          'snapshot_outdated_at',
+          [aggregate_id],
+        ),
+      ).to eq(Time.parse('2024-03-01T10:00:00Z'))
+    end
+
     it 'limits the number of concurrent aggregates scheduled for snapshotting' do
       event_store.mark_aggregate_for_snapshotting(
         aggregate_id,
