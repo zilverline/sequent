@@ -15,6 +15,125 @@ describe 'Test Helpers' do
 
   let(:spec) { double }
 
+  let(:price_class) { Class.new(Sequent::ValueObject) { attrs currency: String } }
+  let(:typed_event_class) do
+    price = price_class
+    Class.new(Sequent::Event) { attrs on: Date, at: Time, name: String, price:, tags: array(String) }
+  end
+  let(:typed_attributes) do
+    {
+      on: Date.new(2026, 1, 2),
+      at: Time.utc(2026, 1, 2, 3, 4, 5.123456r),
+      name: 'foo',
+      price: price_class.new(currency: 'EUR'),
+      tags: %w[a b],
+    }
+  end
+
+  def typed_event(**attributes)
+    typed_event_class.new(aggregate_id: '1', sequence_number: 1, **typed_attributes, **attributes)
+  end
+
+  shared_examples 'strict then_events' do
+    it 'passes when the attributes are strictly equal' do
+      then_events(typed_event)
+    end
+
+    it 'fails on a String in a Date attribute' do
+      expect { then_events(typed_event(on: '2026-01-02')) }
+        .to raise_error(RSpec::Expectations::ExpectationNotMetError) { |error|
+          expect(error.message).to eq <<~MESSAGE
+            event 1 (#{typed_event_class}) does not match strictly:
+              on: expected String "2026-01-02", got Date #{Date.new(2026, 1, 2).inspect}
+          MESSAGE
+        }
+    end
+
+    it 'fails on a time with more precision than is stored' do
+      expect { then_events(typed_event(at: Time.utc(2026, 1, 2, 3, 4, 5.1234567r))) }
+        .to raise_error(RSpec::Expectations::ExpectationNotMetError) { |error|
+          expect(error.message).to include(
+            'at: expected Time 2026-01-02 03:04:05.1234567 UTC, got Time 2026-01-02 03:04:05.123456 UTC',
+          )
+        }
+    end
+
+    it 'names the path of every difference, in value objects and arrays too' do
+      expected = typed_event(name: :foo, price: price_class.new(currency: :EUR), tags: ['a', :b])
+
+      expect { then_events(expected) }.to raise_error(RSpec::Expectations::ExpectationNotMetError) { |error|
+        expect(error.message).to eq <<~MESSAGE
+          event 1 (#{typed_event_class}) does not match strictly:
+            name: expected Symbol :foo, got String "foo"
+            price.currency: expected Symbol :EUR, got String "EUR"
+            tags[1]: expected Symbol :b, got String "b"
+        MESSAGE
+      }
+    end
+
+    it 'passes when only the type is expected' do
+      then_events(typed_event_class)
+    end
+  end
+
+  describe 'strict comparison of secret attributes' do
+    let(:secret_event_class) do
+      Class.new(Sequent::Event) do
+        attrs password: Sequent::Secret, logins: array(Sequent::Secret), keyrings: array(array(Sequent::Secret))
+      end
+    end
+
+    def secret_event(**attributes)
+      secret_event_class.new(
+        aggregate_id: '1',
+        sequence_number: 1,
+        password: nil,
+        logins: nil,
+        keyrings: nil,
+        **attributes,
+      )
+    end
+
+    def strict_difference(expected, actual)
+      Sequent::Test::CommandHandlerHelpers.expect_strictly_equal_payload(expected, actual, 1)
+    rescue RSpec::Expectations::ExpectationNotMetError => e
+      e.message
+    end
+
+    it 'does not show the values of a secret attribute' do
+      message = strict_difference(
+        secret_event(password: Sequent::Secret.new(:hunter2)),
+        secret_event(password: Sequent::Secret.new('hunter2')),
+      )
+
+      expect(message).to include('password: expected Sequent::Core::Helpers::Secret [FILTERED]')
+      expect(message).not_to include('hunter2')
+    end
+
+    it 'does not show an expected value of another type in a secret attribute' do
+      message = strict_difference(
+        secret_event(password: 'hunter2', logins: ['swordfish']),
+        secret_event(password: Sequent::Secret.new('hunter2'), logins: [Sequent::Secret.new('swordfish')]),
+      )
+
+      expect(message).to include('password: expected String [FILTERED], got Sequent::Core::Helpers::Secret [FILTERED]')
+      expect(message).to include('logins[0]: expected String [FILTERED], got Sequent::Core::Helpers::Secret [FILTERED]')
+      expect(message).not_to include('hunter2')
+      expect(message).not_to include('swordfish')
+    end
+
+    it 'does not show secrets in nested arrays' do
+      array_subclass = Class.new(Array)
+      message = strict_difference(
+        secret_event(keyrings: array_subclass.new([[Sequent::Secret.new('hunter2')]])),
+        secret_event(keyrings: [[Sequent::Secret.new('hunter2')]]),
+      )
+
+      expect(message).to include('keyrings: expected')
+      expect(message).not_to include('hunter2')
+    end
+  end
+
   it 'fails then trying to include without WorkflowHelpers without metadata argument workflows' do
     allow(spec).to receive(:metadata).and_return({})
 
@@ -80,6 +199,14 @@ describe 'Test Helpers' do
       expect do
         then_events(event_class.new(aggregate_id: '1', sequence_number: 1, at: Time.utc(2026, 1, 2, 3, 4, 5.123999r)))
       end.to raise_error(RSpec::Expectations::ExpectationNotMetError)
+    end
+
+    context 'with typed attributes' do
+      before do
+        Sequent.configuration.event_store = double(stored_events: [typed_event])
+      end
+
+      include_examples 'strict then_events'
     end
   end
 
@@ -204,6 +331,16 @@ describe 'Test Helpers' do
           expect { then_events(expected_events) }.to raise_error(RSpec::Expectations::ExpectationNotMetError) do |error|
             expect(error.message).to start_with('event 2 does not match').and(include('Diff'))
           end
+        end
+      end
+
+      context 'with typed attributes' do
+        let(:actual_events) { [typed_event] }
+
+        include_examples 'strict then_events'
+
+        it 'passes a matcher' do
+          then_events(have_attributes(name: 'foo'))
         end
       end
     end
