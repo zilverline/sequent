@@ -76,6 +76,42 @@ describe 'Test Helpers' do
     end
   end
 
+  describe 'strict comparison of secret attributes' do
+    let(:secret_event_class) { Class.new(Sequent::Event) { attrs password: Sequent::Secret, logins: array(Sequent::Secret) } }
+
+    def secret_event(**attributes)
+      secret_event_class.new(aggregate_id: '1', sequence_number: 1, password: nil, logins: nil, **attributes)
+    end
+
+    def strict_difference(expected, actual)
+      Sequent::Test::CommandHandlerHelpers.expect_strictly_equal_payload(expected, actual, 1)
+    rescue RSpec::Expectations::ExpectationNotMetError => e
+      e.message
+    end
+
+    it 'does not show the values of a secret attribute' do
+      message = strict_difference(
+        secret_event(password: Sequent::Secret.new(:hunter2)),
+        secret_event(password: Sequent::Secret.new('hunter2')),
+      )
+
+      expect(message).to include('password: expected Sequent::Core::Helpers::Secret [FILTERED]')
+      expect(message).not_to include('hunter2')
+    end
+
+    it 'does not show an expected value of another type in a secret attribute' do
+      message = strict_difference(
+        secret_event(password: 'hunter2', logins: ['swordfish']),
+        secret_event(password: Sequent::Secret.new('hunter2'), logins: [Sequent::Secret.new('swordfish')]),
+      )
+
+      expect(message).to include('password: expected String [FILTERED], got Sequent::Core::Helpers::Secret [FILTERED]')
+      expect(message).to include('logins: expected Array [FILTERED], got Array [FILTERED]')
+      expect(message).not_to include('hunter2')
+      expect(message).not_to include('swordfish')
+    end
+  end
+
   it 'fails then trying to include without WorkflowHelpers without metadata argument workflows' do
     allow(spec).to receive(:metadata).and_return({})
 

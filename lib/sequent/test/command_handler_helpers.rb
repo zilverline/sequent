@@ -255,7 +255,12 @@ module Sequent
 
       def self.expect_strictly_equal_payload(expected, actual, event_number)
         differences = (expected.class.attribute_ivars - expected.payload_variables).flat_map do |ivar|
-          value_differences(expected.instance_variable_get(ivar), actual.instance_variable_get(ivar), ivar.to_s[1..])
+          value_differences(
+            expected.instance_variable_get(ivar),
+            actual.instance_variable_get(ivar),
+            ivar.to_s[1..],
+            secret: secret_attribute?(expected.class, ivar),
+          )
         end
         return if differences.empty?
 
@@ -265,12 +270,23 @@ module Sequent
         STRING
       end
 
-      def self.value_differences(expected, actual, path)
+      def self.value_differences(expected, actual, path, secret: false)
         return [] if Sequent::Core::Helpers::EqualSupport.strictly_equal?(expected, actual)
+
+        if secret || [expected, actual].any?(Sequent::Core::Helpers::Secret)
+          filtered = Sequent::Core::Helpers::StringSupport::FILTERED
+          return ["#{path}: expected #{expected.class} #{filtered}, got #{actual.class} #{filtered}"]
+        end
 
         nested = expected.instance_of?(actual.class) ? nested_differences(expected, actual, path) : []
         nested.presence ||
           ["#{path}: expected #{expected.class} #{expected.inspect}, got #{actual.class} #{actual.inspect}"]
+      end
+
+      def self.secret_attribute?(klass, ivar)
+        type = klass.types[ivar.to_s[1..].to_sym]
+        type = type.item_type if type.is_a?(Sequent::Core::Helpers::ArrayWithType)
+        type == Sequent::Core::Helpers::Secret
       end
 
       def self.nested_differences(expected, actual, path)
@@ -281,6 +297,7 @@ module Sequent
               expected.instance_variable_get(ivar),
               actual.instance_variable_get(ivar),
               "#{path}.#{ivar.to_s[1..]}",
+              secret: secret_attribute?(expected.class, ivar),
             )
           end
         when Hash
@@ -298,7 +315,7 @@ module Sequent
         end
       end
 
-      private_class_method :value_differences, :nested_differences
+      private_class_method :value_differences, :secret_attribute?, :nested_differences
 
       private
 
