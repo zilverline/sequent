@@ -56,10 +56,18 @@ module Sequent
           end
         end
 
-        @entity_classes.group_by(&:created_by).each do |created_by, entity_classes|
-          next if entity_classes.one?
+        creators = @entity_classes.flat_map { |entity_class| entity_class.created_by.map { [it, entity_class] } }
+        creators.group_by(&:first).each do |event_class, pairs|
+          next if pairs.one?
 
-          fail "#{created_by} creates both #{entity_classes.join(' and ')} in #{@root_class}"
+          fail "#{event_class} creates both #{pairs.map(&:last).join(' and ')} in #{@root_class}"
+        end
+
+        @entity_classes.each do |entity_class|
+          entity_class.removed_by.each do |event_class|
+            creator = creators.assoc(event_class)&.last
+            fail "#{event_class} both creates #{creator} and removes #{entity_class} in #{@root_class}" if creator
+          end
         end
       end
     end
@@ -261,19 +269,14 @@ module Sequent
 
       class << self
         ##
-        # Declares the event attribute that holds the id of the entity, the event that creates it and,
-        # optionally, the event that removes it.
+        # Declares the event attribute that holds the id of the entity, the events that create it and,
+        # optionally, the events that remove it. +created_by+ and +removed_by+ each take an event class
+        # or an array of event classes.
         #
         def entity_id(attribute, created_by:, removed_by: nil)
-          [created_by, removed_by].compact.each do |event_class|
-            unless event_class.is_a?(Class) && event_class < Event && event_class.types.key?(attribute)
-              fail ArgumentError, "#{event_class} is not an event with the attribute #{attribute}"
-            end
-          end
-
           self.entity_id_attribute = attribute
-          self.created_by = created_by
-          self.removed_by = removed_by
+          self.created_by = event_classes(:created_by, created_by, attribute)
+          self.removed_by = removed_by.nil? ? [].freeze : event_classes(:removed_by, removed_by, attribute)
         end
 
         ##
@@ -296,18 +299,37 @@ module Sequent
         end
 
         def creates?(event)
-          event.instance_of?(created_by)
+          created_by.include?(event.class)
         end
 
         def removes?(event)
-          !removed_by.nil? && event.instance_of?(removed_by)
+          removed_by.include?(event.class)
         end
 
         def new(...)
           entity = super
-          fail "#{self}.new must apply its created_by event #{created_by}" unless entity.__send__(:attached?)
+          unless entity.__send__(:attached?)
+            fail "#{self}.new must apply its created_by event #{created_by.join(' or ')}"
+          end
 
           entity
+        end
+
+        private
+
+        def event_classes(option, value, attribute)
+          event_classes = value.is_a?(Array) ? value : [value]
+          fail ArgumentError, "#{option} needs at least one event class" if event_classes.empty?
+          if event_classes.uniq.size != event_classes.size
+            fail ArgumentError, "#{option} lists an event class more than once"
+          end
+
+          event_classes.each do |event_class|
+            unless event_class.is_a?(Class) && event_class < Event && event_class.types.key?(attribute)
+              fail ArgumentError, "#{event_class} is not an event with the attribute #{attribute}"
+            end
+          end
+          event_classes.dup.freeze
         end
       end
 
@@ -341,8 +363,9 @@ module Sequent
         unless aggregate_root.class.contains_entity?(self.class)
           fail "#{aggregate_root.class} does not contain #{self.class}"
         end
-        if !attached? && event_class != self.class.created_by
-          fail "#{self.class} must apply its created_by event #{self.class.created_by} before #{event_class}"
+        if !attached? && !self.class.created_by.include?(event_class)
+          fail "#{self.class} must apply its created_by event #{self.class.created_by.join(' or ')} " \
+               "before #{event_class}"
         end
         if attached? && !aggregate_root.entity(id).equal?(self)
           fail "#{self} is removed from #{aggregate_root} and cannot apply #{event_class}"

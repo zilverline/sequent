@@ -67,9 +67,20 @@ end
 
 - the event attribute that holds the id of the entity. Every event the entity applies carries it:
   `apply` in an entity fills it in.
-- `created_by:`, the event that creates the entity.
+- `created_by:`, the event that creates the entity, or a list of them.
 - `removed_by:` (optional), the event that removes the entity from the aggregate, after the entity
-  handled it.
+  handled it, or a list of them.
+
+An event creates or removes the entity when its class is in the list, not a subclass of one. An event
+class can create only one entity class of an aggregate, and cannot both create and remove entities.
+
+A list lets an aggregate change over the years. When an entity gets a new creating event, say
+`LineImported` next to `LineAdded`, the old event stays in the list as long as events of it are
+stored:
+
+```ruby
+entity_id :line_id, created_by: [LineAdded, LineImported], removed_by: LineRemoved
+```
 
 The aggregate root keeps all its entities by id, so **an id must be unique within the aggregate**,
 also across entity classes. `entity(id)` returns the entity with that id or `nil`, and
@@ -96,10 +107,10 @@ them right away, for example in a spec.
 ## Creating an entity
 
 Like an AggregateRoot, an entity applies its creation event from `initialize`, which must call
-`super(aggregate_root, id)` and apply the `created_by` event before any other event. `new` returns
-the entity, already added to the aggregate.
+`super(aggregate_root, id)` and apply one of its `created_by` events before any other event. `new`
+returns the entity, already added to the aggregate.
 
-When the aggregate is loaded, `initialize` does not run: the `created_by` event creates the entity
+When the aggregate is loaded, `initialize` does not run: its `created_by` event creates the entity
 without calling it. So all state of an entity must be set by the handlers of its events, never
 directly in `initialize`.
 
@@ -110,9 +121,9 @@ an instance of a subclass fails.
 ## Routing
 
 When an event is applied or loaded, it goes to the entities before the handlers of the aggregate root
-run, so the root sees the new state of the entity. An event goes to an entity class when it is its
-`created_by` or `removed_by` event, or when the class has a handler for it, and to the entity with
-the id in its `entity_id` attribute. Applying or loading an event for an entity that is not there
+run, so the root sees the new state of the entity. An event goes to an entity class when it is one
+of its `created_by` or `removed_by` events, or when the class has a handler for it, and to the entity
+with the id in its `entity_id` attribute. Applying or loading an event for an entity that is not there
 fails.
 
 An entity can only apply events it handles, so every event it applies also reaches it when the

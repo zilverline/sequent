@@ -9,11 +9,19 @@ module AggregateEntitySpec
     attrs line_id: String, amount: Integer
   end
 
+  class LineImported < Sequent::Event
+    attrs line_id: String, amount: Integer
+  end
+
   class LineAmountChanged < Sequent::Event
     attrs line_id: String, amount: Integer
   end
 
   class LineRemoved < Sequent::Event
+    attrs line_id: String
+  end
+
+  class LineArchived < Sequent::Event
     attrs line_id: String
   end
 
@@ -70,6 +78,10 @@ module AggregateEntitySpec
       Line.new(self, line_id, amount)
     end
 
+    def import_line(line_id, amount)
+      Line.new(self, line_id, amount, imported: true)
+    end
+
     def add_discount(discount_id, line, percentage)
       Discount.new(self, discount_id, line, percentage)
     end
@@ -82,7 +94,7 @@ module AggregateEntitySpec
       @total = 0
     end
 
-    on LineAdded, LineAmountChanged, LineRemoved do
+    on LineAdded, LineImported, LineAmountChanged, LineRemoved, LineArchived do
       @total = lines.sum(&:amount)
     end
   end
@@ -94,13 +106,13 @@ module AggregateEntitySpec
   class Line < Sequent::AggregateEntity
     attr_reader :amount, :description
 
-    entity_id :line_id, created_by: LineAdded, removed_by: LineRemoved
+    entity_id :line_id, created_by: [LineAdded, LineImported], removed_by: [LineRemoved, LineArchived]
     children :discounts, 'Discount'
     child :delivery_address, 'DeliveryAddress'
 
-    def initialize(invoice, line_id, amount)
+    def initialize(invoice, line_id, amount, imported: false)
       super(invoice, line_id)
-      apply LineAdded, amount:
+      apply imported ? LineImported : LineAdded, amount:
     end
 
     def change_amount(amount)
@@ -115,6 +127,10 @@ module AggregateEntitySpec
       apply LineRemoved
     end
 
+    def archive
+      apply LineArchived
+    end
+
     def apply_unhandled_event
       apply LineNoted, note: 'unhandled'
     end
@@ -127,7 +143,7 @@ module AggregateEntitySpec
       fail 'amount must not be negative' if amount.negative?
     end
 
-    on LineAdded, LineAmountChanged do |event|
+    on LineAdded, LineImported, LineAmountChanged do |event|
       @amount = event.amount
     end
 
@@ -212,7 +228,7 @@ module AggregateEntitySpec
   end
 
   class LineApplyingAnotherEventFirst < Sequent::AggregateEntity
-    entity_id :line_id, created_by: LineRemoved
+    entity_id :line_id, created_by: [LineRemoved, LineDescriptionSet]
 
     def initialize(invoice, line_id)
       super
@@ -394,8 +410,24 @@ describe Sequent::Core::AggregateEntity do
 
       expect do
         AggregateEntitySpec::LineApplyingAnotherEventFirst.new(invoice, 'line-1')
-      end.to raise_error(/must apply its created_by event .* before AggregateEntitySpec::LineAmountChanged/)
+      end.to raise_error(
+        'AggregateEntitySpec::LineApplyingAnotherEventFirst must apply its created_by event ' \
+        'AggregateEntitySpec::LineRemoved or AggregateEntitySpec::LineDescriptionSet before ' \
+        'AggregateEntitySpec::LineAmountChanged',
+      )
       expect(invoice.uncommitted_events).to be_empty
+    end
+
+    it 'creates the entity with any of its created_by events' do
+      line = invoice.import_line('line-1', 10)
+
+      expect(invoice.uncommitted_events.last).to be_a(AggregateEntitySpec::LineImported)
+      expect(invoice.lines.to_a).to eq([line])
+      expect(invoice.total).to eq(10)
+
+      restored = reload(invoice)
+      expect(restored.lines.ids).to eq(%w[line-1])
+      expect(restored.fetch_entity('line-1').amount).to eq(10)
     end
 
     it 'fails for a subclass of the entity class, which loading would not restore' do
@@ -439,6 +471,14 @@ describe Sequent::Core::AggregateEntity do
       expect(invoice.lines).to be_empty
       expect(invoice.total).to eq(0)
       expect { line.change_amount(5) }.to raise_error(/is removed/)
+    end
+
+    it 'removes the entity with any of its removed_by events' do
+      invoice.add_line('line-2', 5).archive
+      line.remove
+
+      expect(invoice.lines).to be_empty
+      expect(reload(invoice).lines).to be_empty
     end
   end
 
@@ -810,6 +850,29 @@ describe Sequent::Core::AggregateEntity do
       expect { root.check_entities! }.to raise_error(/LineAdded creates both/)
     end
 
+    it 'fails for an event class in the created_by lists of two entity classes' do
+      other = Class.new(Sequent::AggregateEntity) do
+        entity_id :line_id, created_by: [AggregateEntitySpec::LineAmountChanged, AggregateEntitySpec::LineImported]
+      end
+      root = Class.new(Sequent::AggregateRoot) do
+        children :lines, AggregateEntitySpec::Line
+        children :others, other
+      end
+
+      expect { root.check_entities! }.to raise_error(/LineImported creates both/)
+    end
+
+    it 'fails for an event class that creates one entity class and removes another' do
+      root = Class.new(Sequent::AggregateRoot) do
+        children :lines, AggregateEntitySpec::Line
+        children :others, AggregateEntitySpec::LineApplyingAnotherEventFirst
+      end
+
+      expect { root.check_entities! }.to raise_error(
+        /LineRemoved both creates AggregateEntitySpec::LineApplyingAnotherEventFirst and removes AggregateEntitySpec::Line/,
+      )
+    end
+
     it 'fails for a class declared as children twice by the same parent' do
       root = Class.new(Sequent::AggregateRoot) do
         children :lines, AggregateEntitySpec::Line
@@ -831,6 +894,31 @@ describe Sequent::Core::AggregateEntity do
           entity_id :line_id, created_by: AggregateEntitySpec::EventWithoutLineId
         end
       end.to raise_error(ArgumentError, /EventWithoutLineId is not an event with the attribute line_id/)
+    end
+
+    it 'fails for an empty list of events' do
+      expect do
+        Class.new(Sequent::AggregateEntity) { entity_id :line_id, created_by: [] }
+      end.to raise_error(ArgumentError, /created_by needs at least one event class/)
+      expect do
+        Class.new(Sequent::AggregateEntity) do
+          entity_id :line_id, created_by: AggregateEntitySpec::LineAdded, removed_by: []
+        end
+      end.to raise_error(ArgumentError, /removed_by needs at least one event class/)
+    end
+
+    it 'fails for a list with something else than an event class' do
+      expect do
+        Class.new(Sequent::AggregateEntity) { entity_id :line_id, created_by: [AggregateEntitySpec::LineAdded, String] }
+      end.to raise_error(ArgumentError, /String is not an event with the attribute line_id/)
+    end
+
+    it 'fails for a list with an event class twice' do
+      expect do
+        Class.new(Sequent::AggregateEntity) do
+          entity_id :line_id, created_by: [AggregateEntitySpec::LineAdded, AggregateEntitySpec::LineAdded]
+        end
+      end.to raise_error(ArgumentError, /created_by lists an event class more than once/)
     end
 
     it 'fails for a second parent' do

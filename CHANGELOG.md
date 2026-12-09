@@ -471,7 +471,10 @@ same API behaves differently), `Deprecated:`, `Feature:` and `Bug:`.
   or by name, so the classes can be defined in any order. The aggregate
   root keeps its entities by their id, stores their events and routes
   the events back to them when it is loaded, and includes them in its
-  snapshot. An entity can move to another parent. See
+  snapshot. An entity can move to another parent. `created_by` and
+  `removed_by` take one event class or a list, so an entity can get a
+  new creating or removing event while the old one stays in its
+  history. See
   [AggregateEntity](https://www.sequent.io/docs/concepts/aggregate-entity.html).
 
 - Feature: attributes can be typed with anonymous classes and any other
