@@ -267,6 +267,25 @@ module AggregateEntitySpec
     end
   end
 
+  class Counted < Sequent::Event; end
+
+  class Counter < Sequent::AggregateRoot
+    enable_snapshots default_threshold: 100
+
+    def initialize(id)
+      super
+      apply Counted
+    end
+
+    def count
+      apply Counted
+    end
+
+    on Counted do
+      @count = (@count || 0) + 1
+    end
+  end
+
   class NodeAdded < Sequent::Event
     attrs node_id: String, parent_node_id: String
   end
@@ -778,7 +797,7 @@ describe Sequent::Core::AggregateEntity do
 
   context 'adding and removing entities while an event is handled' do
     def while_handling_event(aggregate, &)
-      aggregate.__send__(:sequent_entity_registry).handling_event(&)
+      aggregate.__send__(:handling_event, &)
     end
 
     def expect_lines_set(restored)
@@ -1008,6 +1027,37 @@ describe Sequent::Core::AggregateEntity do
       expect(AggregateEntitySpec::Baskets::Basket.entity_configuration.entity_classes)
         .to eq([AggregateEntitySpec::Baskets.const_get(:Item)])
       expect(basket.items.to_a).to eq([item])
+    end
+  end
+
+  context 'an aggregate root without entities' do
+    let(:counter) { AggregateEntitySpec::Counter.new(Sequent.new_uuid) }
+
+    it 'has no registry, so its snapshot does not contain one' do
+      counter.count
+      counter.__send__(:handling_event) do
+        expect { counter.__send__(:add_entity, AggregateEntitySpec::Line, 'line-1') }
+          .to raise_error('AggregateEntitySpec::Counter does not contain AggregateEntitySpec::Line')
+        expect { counter.__send__(:remove_entity, 'line-1') }.to raise_error(/has no entity line-1 to remove/)
+      end
+      expect { counter.__send__(:add_entity, AggregateEntitySpec::Line, 'line-1') }
+        .to raise_error(/can only add an entity while it handles an event/)
+      expect { counter.__send__(:remove_entity, 'line-1') }
+        .to raise_error(/can only remove an entity while it handles an event/)
+      counter.check_invariants!
+      expect(counter.entity('line-1')).to be_nil
+      expect { counter.fetch_entity('line-1') }.to raise_error(/has no entity line-1/)
+      snapshot = counter.take_snapshot
+
+      expect(counter.instance_variable_defined?(:@sequent_entity_registry)).to be(false)
+      expect(Marshal.dump(counter)).not_to include('AggregateEntity::Registry')
+      expect(Base64.decode64(snapshot.data)).not_to include('AggregateEntity::Registry')
+    end
+
+    it 'cannot take a snapshot while it handles an event' do
+      counter.__send__(:handling_event) do
+        expect { counter.take_snapshot }.to raise_error(/cannot take a snapshot while it handles an event/)
+      end
     end
   end
 

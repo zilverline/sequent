@@ -262,7 +262,8 @@ module Sequent
       # The entities of an aggregate root by their id, which is unique within the aggregate, and the
       # children of each parent. Every event is routed to the entity classes that handle it, and to the
       # entity with the id in the event's +entity_id+ attribute, before the handlers of the aggregate
-      # root run. The aggregate root holds one, so a snapshot contains it with the entities.
+      # root run. Only an aggregate root with entity classes holds one, so the snapshots of other
+      # aggregate roots stay as they were.
       #
       # @api private
       class Registry # :nodoc:
@@ -285,19 +286,6 @@ module Sequent
 
         def children_of(parent, entity_class)
           @children.dig(parent_id_of(parent), entity_class) || EMPTY
-        end
-
-        # Not kept while no event is handled, so a snapshot does not contain it.
-        def handling_event
-          handling = handling_event?
-          @handling_event = true
-          yield
-        ensure
-          remove_instance_variable(:@handling_event) if !handling && handling_event?
-        end
-
-        def handling_event?
-          instance_variable_defined?(:@handling_event)
         end
 
         def add(entity_class, id, &block)
@@ -348,6 +336,10 @@ module Sequent
 
         def configuration
           @aggregate_root.class.entity_configuration
+        end
+
+        def handling_event?
+          @aggregate_root.__send__(:handling_event?)
         end
 
         def parent_id_of(parent)

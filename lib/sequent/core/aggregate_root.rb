@@ -145,17 +145,20 @@ module Sequent
       end
 
       def entity(id)
-        sequent_entity_registry.entity(id)
+        sequent_entity_registry&.entity(id)
       end
 
       def fetch_entity(id)
-        sequent_entity_registry.fetch(id)
+        registry = sequent_entity_registry
+        return registry.fetch(id) if registry
+
+        fail "#{self} has no entity #{id}"
       end
 
       # Checks the invariants of the entities of this aggregate, the children of an entity before the entity, and then
       # those of the aggregate root itself. Each can then rely on the state of its children being valid.
       def check_invariants!
-        sequent_entity_registry.check_invariants!
+        sequent_entity_registry&.check_invariants!
         invariants!
       end
 
@@ -200,7 +203,7 @@ module Sequent
 
       def take_snapshot
         fail "snapshots not supported by #{self.class}" unless self.class.snapshots_enabled?
-        fail "#{self} cannot take a snapshot while it handles an event" if sequent_entity_registry.handling_event?
+        fail "#{self} cannot take a snapshot while it handles an event" if handling_event?
 
         build_event SnapshotEvent,
                     snapshot_version: self.class.snapshot_version,
@@ -208,9 +211,9 @@ module Sequent
       end
 
       def apply_event(event)
-        registry = sequent_entity_registry
-        registry.handling_event do
-          registry.route(event, take_applying_entity)
+        handling_event do
+          applying_entity = take_applying_entity
+          sequent_entity_registry&.route(event, applying_entity)
           handle_message(event)
         end
         @sequence_number = event.sequence_number + 1
@@ -254,7 +257,12 @@ module Sequent
       # the entity, sets its state, the id of its parent included. Returns the entity.
       #
       def add_entity(entity_class, id, &)
-        sequent_entity_registry.add(entity_class, id, &)
+        registry = sequent_entity_registry
+        return registry.add(entity_class, id, &) if registry
+
+        fail "#{self} can only add an entity while it handles an event" unless handling_event?
+
+        fail "#{self.class} does not contain #{entity_class}"
       end
 
       ##
@@ -262,11 +270,33 @@ module Sequent
       # the entity. Returns the entity.
       #
       def remove_entity(id)
-        sequent_entity_registry.remove(id)
+        registry = sequent_entity_registry
+        return registry.remove(id) if registry
+
+        fail "#{self} can only remove an entity while it handles an event" unless handling_event?
+
+        fail "#{self} has no entity #{id} to remove"
       end
 
+      # Nil for an aggregate root without entity classes, so its snapshot does not contain a registry.
       def sequent_entity_registry
-        @sequent_entity_registry ||= AggregateEntity::Registry.new(self)
+        return @sequent_entity_registry if defined?(@sequent_entity_registry)
+        return if self.class.entity_configuration.entity_classes.empty?
+
+        @sequent_entity_registry = AggregateEntity::Registry.new(self)
+      end
+
+      # Not kept while no event is handled, so a snapshot does not contain it.
+      def handling_event
+        handling = handling_event?
+        @sequent_handling_event = true
+        yield
+      ensure
+        remove_instance_variable(:@sequent_handling_event) if !handling && handling_event?
+      end
+
+      def handling_event?
+        instance_variable_defined?(:@sequent_handling_event)
       end
 
       # The entity is passed in an instance variable so +apply+ and +apply_event+, which subclasses may
