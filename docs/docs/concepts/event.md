@@ -151,6 +151,13 @@ class InvoiceSent < Sequent::Event
 end
 ```
 
+When the stored values are right and the declared type is not, for instance an id that an external
+system sends as a number while the attribute is declared `String`, declare the attribute with the type
+of its stored values instead, here `Integer`. New events then store that type too, so the code that
+receives the attribute, expected events in specs and snapshots that hold it follow the new type. Use an
+upcast when the declared type is right and only some values were stored wrongly, and for the values
+that still have another type when the stored values are mixed.
+
 ## Serialization errors
 
 Both errors, the `EventSerializationError` of [storing an Event](#storing-events) and the

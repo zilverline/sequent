@@ -106,7 +106,8 @@ describe Sequent::Core::Helpers::AttributeTypes do
         expect { load(type, json) }.to raise_error(Sequent::Core::AttributeTypeError) { |error|
           expect(error).to have_attributes(class_name: 'Typed', attribute_name: 'value', value: json, type:)
           expect(error.message).to eq(
-            "Typed#value: #{json.inspect} is not a valid #{type}. Add an upcast to Typed to convert the stored value.",
+            "Typed#value: #{json.inspect} is not a valid #{type}. Add an upcast to Typed to convert the stored " \
+            'value, or declare value with the type of its stored values.',
           )
         }
       end
@@ -242,7 +243,8 @@ describe Sequent::Core::Helpers::AttributeTypes do
     it 'names the event class' do
       expect { AmountChanged.deserialize_from_json(stored_json) }.to raise_error(
         Sequent::Core::AttributeTypeError,
-        'AmountChanged#amount: "7" is not a valid Integer. Add an upcast to AmountChanged to convert the stored value.',
+        'AmountChanged#amount: "7" is not a valid Integer. Add an upcast to AmountChanged to convert the stored ' \
+        'value, or declare amount with the type of its stored values.',
       )
     end
 

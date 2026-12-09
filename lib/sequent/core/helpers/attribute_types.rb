@@ -21,7 +21,8 @@ module Sequent
         @type = type
         super(
           "#{class_name}##{attribute_name}: #{short_inspect(value)} is not a valid #{type}. " \
-          "Add an upcast to #{class_name} to convert the stored value.",
+          "Add an upcast to #{class_name} to convert the stored value, or declare #{attribute_name} with the " \
+          'type of its stored values.',
         )
       end
 

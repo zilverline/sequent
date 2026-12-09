@@ -160,9 +160,11 @@ event stored with such a value, and storing an event that changes, such as one w
 1. Set a `serialization_error_handler` that reports the error and returns (see [Serialization
    errors](/docs/concepts/event.html#serialization-errors)). Sequent then converts the values as
    Sequent 8 did and stores the events that change.
-2. For every error reported, fix the domain code that applies the wrong value, or add an
-   [upcast](/docs/concepts/advanced.html#upcasting) to the class an `AttributeTypeError` names,
-   converting the stored value to the JSON form of its type.
+2. For every error reported, fix the domain code that applies the wrong value. Then, for the events
+   already stored, either declare the attribute with the type its stored values have, when those values
+   are right and the declaration is not, or add an [upcast](/docs/concepts/advanced.html#upcasting) to
+   the class an `AttributeTypeError` names, converting the stored value to the JSON form of its type.
+   See [Loading events](/docs/concepts/event.html#loading-events) for when to choose which.
 3. Remove the handler, so the default raises again.
 
 ### Expected events in specs
