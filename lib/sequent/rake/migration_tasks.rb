@@ -471,8 +471,8 @@ module Sequent
               desc <<~EOS
                 Prepare the specified projectors for background replay
 
-                Creates the `#{Sequent.configuration.replay_schema_name}` with the projector's tables copied from the
-                `#{Sequent.configuration.view_schema_name}` (schema only, not including the table's data)
+                Creates the replay schema (`replay_schema_name`) with the projector's tables copied from the view
+                schema (`view_schema_name`), schema only, not including the table's data
               EOS
               task prepare: :connect do |_t, args|
                 projector_classes = args.extras.map { |name| Class.const_get(name) }.presence ||
@@ -495,9 +495,9 @@ module Sequent
               desc <<~EOS
                 Performs the initial replay of all applicable events from the event store
 
-                Splits the aggregates into groups of approximately `replay_group_target_size`
-                (default #{Sequent.configuration.replay_group_target_size}) events using `number_of_replay_processes`
-                (default #{Sequent.configuration.number_of_replay_processes}) parallel worker processes.
+                Splits the aggregates into groups of approximately `replay_group_target_size` events using
+                `number_of_replay_processes` parallel worker processes. Both default to the configured setting of the
+                same name.
 
                 Once the initial replay has been completed you can catchup with incremental replay or optimize before
                 going lie with the projectors.
@@ -517,8 +517,9 @@ module Sequent
               desc <<~EOS
                 Performs replay of new event since last replay
 
-                Splits the aggregates into groups of approximately `replay_group_target_size` (default #{Sequent.configuration.replay_group_target_size}) events
-                using `number_of_replay_processes` (default #{Sequent.configuration.number_of_replay_processes}) parallel worker processes.
+                Splits the aggregates into groups of approximately `replay_group_target_size` events using
+                `number_of_replay_processes` parallel worker processes. Both default to the configured setting of the
+                same name.
               EOS
               task :catchup,
                    %i[replay_group_target_size number_of_replay_processes] => :connect do |_t, args|

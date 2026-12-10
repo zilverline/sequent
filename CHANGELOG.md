@@ -548,6 +548,12 @@ same API behaves differently), `Deprecated:`, `Feature:` and `Bug:`.
   uses its `group_target_size` argument, when given, instead of
   `replay_group_target_size`, and fails when it is not a number.
 
+- Bug: `rake -T` showed the schema names and replay settings of the
+  configuration at the time the tasks were defined in the descriptions
+  of `sequent:projectors:replay:prepare`, `replay` and `catchup`, which
+  could differ from the configuration the tasks run with. They now name
+  the settings instead.
+
 # Changelog 8.2.0
 
 - The sequent gem now uses ActiveRecord migrations to handle the
