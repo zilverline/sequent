@@ -29,10 +29,10 @@ module Sequent
         migrations = versions.slice(*Range.new(old + 1, new).to_a.map(&:to_s))
 
         Plan.new(
-          migrations.yield_self(&method(:select_projectors)),
+          migrations.then(&method(:select_projectors)),
           migrations
-            .yield_self(&method(:create_migrations))
-            .yield_self(&method(:remove_redundant_migrations)),
+            .then(&method(:create_migrations))
+            .then(&method(:remove_redundant_migrations)),
         )
       end
 
@@ -47,14 +47,14 @@ module Sequent
 
       def remove_redundant_migrations(migrations)
         redundant_migrations = migrations
-          .yield_self(&method(:group_identical_migrations))
-          .yield_self(&method(:select_redundant_migrations))
-          .yield_self(&method(:remove_redundancy))
+          .then(&method(:group_identical_migrations))
+          .then(&method(:select_redundant_migrations))
+          .then(&method(:remove_redundancy))
           .values
           .flatten
 
         (migrations - redundant_migrations)
-          .yield_self(&method(:remove_alter_tables_before_replay_table))
+          .then(&method(:remove_alter_tables_before_replay_table))
       end
 
       def group_identical_migrations(migrations)
@@ -80,7 +80,7 @@ module Sequent
       def remove_redundancy(grouped_migrations)
         grouped_migrations.reduce({}) do |memo, (key, ms)|
           memo[key] = ms
-            .yield_self(&method(:order_by_version_desc))
+            .then(&method(:order_by_version_desc))
             .slice(1..-1)
           memo
         end
@@ -93,7 +93,7 @@ module Sequent
 
       def create_migrations(migrations)
         migrations
-          .yield_self(&method(:map_to_migrations))
+          .then(&method(:map_to_migrations))
           .values
           .compact
           .flatten

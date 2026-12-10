@@ -30,7 +30,7 @@ module Sequent
           .reject { |k| payload_variables.include?(k) }
           .select { |k| self.class.types.keys.include?(to_attribute_name(k)) }
           .each do |k|
-            result[k.to_s[1..-1].to_sym] = instance_variable_get(k)
+            result[k.to_s[1..].to_sym] = instance_variable_get(k)
           end
         result
       end
@@ -42,7 +42,7 @@ module Sequent
       private
 
       def to_attribute_name(instance_variable_name)
-        instance_variable_name[1..-1].to_sym
+        instance_variable_name[1..].to_sym
       end
     end
 
