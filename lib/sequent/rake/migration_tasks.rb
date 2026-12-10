@@ -266,13 +266,17 @@ module Sequent
               Runs the projectors in replay mode without making any changes to the database, useful for (performance) testing against real data.
 
               Pass a regular expression as parameter to select the projectors to run, otherwise all projectors are selected.
+              Pass a number as second parameter to replay in groups of about that many events instead of
+              `replay_group_target_size`.
             EOS
             task :dryrun, %i[regex group_target_size] => :connect do |_task, args|
               ensure_sequent_env_set!
 
-              view_schema = Sequent::DryRun::ViewSchema.new
-              Sequent.configuration.replay_group_target_size = group_target_size
+              usage = 'usage rake sequent:migrate:dryrun[regex,group_target_size]'
+              group_target_size = integer_argument(args[:group_target_size], 'group_target_size', usage)
+              Sequent.configuration.replay_group_target_size = group_target_size if group_target_size
 
+              view_schema = Sequent::DryRun::ViewSchema.new
               view_schema.migrate_dryrun(regex: args[:regex])
             end
 
