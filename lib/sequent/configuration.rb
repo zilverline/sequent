@@ -148,6 +148,15 @@ module Sequent
       self.projectors_replayer_total_lock_timeout = 10.seconds
     end
 
+    def initialize_copy(source)
+      super
+      self.command_handlers = source.command_handlers.dup
+      self.command_filters = source.command_filters.dup
+      self.event_handlers = source.event_handlers.dup
+      self.aggregate_observers = source.aggregate_observers.dup
+      self.command_middleware = source.command_middleware.dup
+    end
+
     def time_precision
       @time_precision || ActiveSupport::JSON::Encoding.time_precision
     end

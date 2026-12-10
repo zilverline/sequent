@@ -558,6 +558,12 @@ same API behaves differently), `Deprecated:`, `Feature:` and `Bug:`.
   configuration it replaced, so after `reset` and `restore`, as spec
   helpers do, a custom `versions_table_name` was no longer used.
 
+- Bug: `Sequent::Test::WorkflowHelpers` shared the handler lists and the
+  command middleware with the configuration it restores after each
+  example, so an example that registered a handler or middleware changed
+  that configuration too. Copying a `Configuration` with `dup` now copies
+  these lists.
+
 # Changelog 8.2.0
 
 - The sequent gem now uses ActiveRecord migrations to handle the

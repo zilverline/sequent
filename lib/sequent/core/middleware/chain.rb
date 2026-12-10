@@ -10,6 +10,11 @@ module Sequent
           clear
         end
 
+        def initialize_copy(source)
+          super
+          @entries = source.entries.dup
+        end
+
         def add(middleware)
           @entries.push(middleware)
         end
