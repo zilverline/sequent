@@ -102,6 +102,7 @@ module Sequent
     # @param configuration [Sequent::Configuration]
     def self.restore(configuration)
       @instance = configuration
+      Sequent::Migrations::Versions.table_name = configuration.versions_table_name
     end
 
     def initialize

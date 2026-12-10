@@ -554,6 +554,10 @@ same API behaves differently), `Deprecated:`, `Feature:` and `Bug:`.
   could differ from the configuration the tasks run with. They now name
   the settings instead.
 
+- Bug: `Sequent::Configuration.restore` kept the versions table of the
+  configuration it replaced, so after `reset` and `restore`, as spec
+  helpers do, a custom `versions_table_name` was no longer used.
+
 # Changelog 8.2.0
 
 - The sequent gem now uses ActiveRecord migrations to handle the
