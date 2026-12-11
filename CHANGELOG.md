@@ -476,6 +476,12 @@ same API behaves differently), `Deprecated:`, `Feature:` and `Bug:`.
   models. The persistors are checked by the same specs, so they can
   replace each other without changing the projected data.
 
+- Feature: a new `BufferedPersistor` buffers the changes of a projector until
+  it is flushed, inserting the records created in a table using a single
+  statement and combining the updates of the same records. Reads are
+  supported: a read of a table with pending changes flushes the buffer
+  first, so the read sees them.
+
 - Bug: the `on_progress` callback of a replay received `nil` for the
   aggregate id of every replayed event, since the replay only selects
   the event type and JSON. The ids are taken from the events.
