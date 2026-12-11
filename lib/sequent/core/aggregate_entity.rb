@@ -234,6 +234,11 @@ module Sequent
 
       private
 
+      # +apply+ sets the entity_id attribute, so callers leave it out of the arguments.
+      def sequent_apply_if_changed_keys(event_class)
+        super.reject { it == self.class.entity_id_attribute }
+      end
+
       def attach(aggregate_root, id)
         @aggregate_root = aggregate_root
         @id = id

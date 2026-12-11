@@ -22,11 +22,16 @@ module Sequent
         def apply_if_changed(event_class, args = {})
           if args.empty?
             apply event_class
-          elsif self.class
-              .event_attribute_keys(event_class)
+          elsif sequent_apply_if_changed_keys(event_class)
               .any? { |k| instance_variable_get(:"@#{k}") != args[k.to_sym] }
             apply event_class, args
           end
+        end
+
+        private
+
+        def sequent_apply_if_changed_keys(event_class)
+          self.class.event_attribute_keys(event_class)
         end
       end
     end

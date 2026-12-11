@@ -360,6 +360,58 @@ module AggregateEntitySpec
 
   class SpecialLine < Line; end
 
+  class NoteAdded < Sequent::Event
+    attrs note_id: String, text: String
+  end
+
+  class NoteTextSet < Sequent::Event
+    attrs note_id: String, text: String
+  end
+
+  class TagAdded < Sequent::Event
+    attrs id: String, name: String
+  end
+
+  class TagRenamed < Sequent::Event
+    attrs id: String, name: String
+  end
+
+  class Notebook < Sequent::AggregateRoot
+    children :notes, 'Note'
+    children :tags, 'Tag'
+  end
+
+  class Note < Sequent::AggregateEntity
+    entity_id :note_id, created_by: NoteAdded
+    autoset_attributes_for_events NoteAdded, NoteTextSet
+
+    def initialize(notebook, note_id, text)
+      super(notebook, note_id)
+      apply NoteAdded, text:
+    end
+
+    def write(text)
+      apply_if_changed NoteTextSet, text:
+    end
+  end
+
+  class Tag < Sequent::AggregateEntity
+    entity_id :id, created_by: TagAdded
+
+    def initialize(notebook, id, name)
+      super(notebook, id)
+      apply TagAdded, name:
+    end
+
+    def rename(name)
+      apply_if_changed TagRenamed, name:
+    end
+
+    on TagAdded, TagRenamed do |event|
+      @name = event.name
+    end
+  end
+
   module Orders
     class LineAdded < Sequent::Event
       attrs line_id: String, amount: Integer
@@ -591,6 +643,28 @@ describe Sequent::Core::AggregateEntity do
       line.describe('Consultancy')
 
       expect(invoice.uncommitted_events.grep(AggregateEntitySpec::LineDescriptionSet).size).to eq(1)
+    end
+
+    context 'apply_if_changed' do
+      let(:notebook) { AggregateEntitySpec::Notebook.new(Sequent.new_uuid) }
+
+      it 'applies only a changed event when the entity_id attribute is autoset' do
+        note = AggregateEntitySpec::Note.new(notebook, 'note-1', 'draft')
+        note.write('draft')
+        note.write('final')
+        note.write('final')
+
+        expect(notebook.uncommitted_events.grep(AggregateEntitySpec::NoteTextSet).map(&:text)).to eq(%w[final])
+      end
+
+      it 'applies only a changed event when the entity_id attribute is id' do
+        tag = AggregateEntitySpec::Tag.new(notebook, 'tag-1', 'urgent')
+        tag.rename('urgent')
+        tag.rename('later')
+        tag.rename('later')
+
+        expect(notebook.uncommitted_events.grep(AggregateEntitySpec::TagRenamed).map(&:name)).to eq(%w[later])
+      end
     end
 
     it 'removes the entity with the removed_by event' do
