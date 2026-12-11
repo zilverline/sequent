@@ -346,7 +346,10 @@ module Sequent
           parent.equal?(@aggregate_root) ? nil : parent.id
         end
 
+        # The children of the aggregate root are kept under the parent id nil, so an entity cannot have that id.
         def attach(entity, id)
+          fail "#{entity.class} needs an id to be added to #{@aggregate_root}" if id.nil?
+
           entity.__send__(:attach, @aggregate_root, id)
         end
 

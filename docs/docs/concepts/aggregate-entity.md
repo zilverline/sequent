@@ -83,7 +83,7 @@ entity_id :line_id, created_by: [LineAdded, LineImported], removed_by: LineRemov
 ```
 
 The aggregate root keeps all its entities by id, so **an id must be unique within the aggregate**,
-also across entity classes. `entity(id)` returns the entity with that id or `nil`, and
+also across entity classes, and it cannot be `nil`. `entity(id)` returns the entity with that id or `nil`, and
 `fetch_entity(id)` fails when there is none.
 
 ## Declaring the entities

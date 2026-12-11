@@ -508,6 +508,12 @@ describe Sequent::Core::AggregateEntity do
       expect(invoice.uncommitted_events.size).to eq(2)
     end
 
+    it 'fails without an id, which would collide with the aggregate root as parent' do
+      expect { invoice.add_line(nil, 10) }.to raise_error(/AggregateEntitySpec::Line needs an id/)
+      expect(invoice.uncommitted_events.size).to eq(1)
+      expect(invoice.lines).to be_empty
+    end
+
     it 'fails without the aggregate root' do
       line = invoice.add_line('line-1', 10)
 
@@ -880,6 +886,11 @@ describe Sequent::Core::AggregateEntity do
 
     it 'fails for an id the aggregate already has' do
       expect { invoice.set_lines([['discount-1', 1]]) }.to raise_error(/already has an entity discount-1/)
+    end
+
+    it 'fails without an id' do
+      expect { invoice.set_lines([[nil, 1]]) }.to raise_error(/AggregateEntitySpec::Line needs an id/)
+      expect(invoice.entity(nil)).to be_nil
     end
 
     it 'fails for a parent that does not declare the entity as its children' do
