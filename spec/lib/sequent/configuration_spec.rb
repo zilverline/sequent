@@ -126,6 +126,17 @@ describe Sequent::Configuration do
     end
   end
 
+  describe '.restore' do
+    it 'restores the versions table name of the restored configuration' do
+      instance.versions_table_name = 'custom_versions'
+
+      described_class.reset
+      described_class.restore(instance)
+
+      expect(Sequent::Migrations::Versions.table_name).to eq 'custom_versions'
+    end
+  end
+
   describe '#migrations_class=' do
     before { described_class.instance_variable_set(:@warned_view_schema_migrations_deprecated, nil) }
 

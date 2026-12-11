@@ -102,6 +102,7 @@ module Sequent
     # @param configuration [Sequent::Configuration]
     def self.restore(configuration)
       @instance = configuration
+      Sequent::Migrations::Versions.table_name = configuration.versions_table_name
     end
 
     def initialize
@@ -145,6 +146,15 @@ module Sequent
       self.snapshot_load_error_handler = DEFAULT_SNAPSHOT_LOAD_ERROR_HANDLER
 
       self.projectors_replayer_total_lock_timeout = 10.seconds
+    end
+
+    def initialize_copy(source)
+      super
+      self.command_handlers = source.command_handlers.dup
+      self.command_filters = source.command_filters.dup
+      self.event_handlers = source.event_handlers.dup
+      self.aggregate_observers = source.aggregate_observers.dup
+      self.command_middleware = source.command_middleware.dup
     end
 
     def time_precision

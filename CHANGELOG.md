@@ -544,6 +544,27 @@ same API behaves differently), `Deprecated:`, `Feature:` and `Bug:`.
   longer atomic. Requires running the Sequent migrations. See [Deleting
   snapshots](https://www.sequent.io/docs/concepts/snapshotting.html#deleting-snapshots).
 
+- Bug: `rake sequent:migrate:dryrun` failed with a `NameError`, and in
+  the replay for every matching projector. It now uses its
+  `group_target_size` argument, when given, instead of
+  `replay_group_target_size`, and fails when it is not a number.
+
+- Bug: `rake -T` showed the schema names and replay settings of the
+  configuration at the time the tasks were defined in the descriptions
+  of `sequent:projectors:replay:prepare`, `replay` and `catchup`, which
+  could differ from the configuration the tasks run with. They now name
+  the settings instead.
+
+- Bug: `Sequent::Configuration.restore` kept the versions table of the
+  configuration it replaced, so after `reset` and `restore`, as spec
+  helpers do, a custom `versions_table_name` was no longer used.
+
+- Bug: `Sequent::Test::WorkflowHelpers` shared the handler lists and the
+  command middleware with the configuration it restores after each
+  example, so an example that registered a handler or middleware changed
+  that configuration too. Copying a `Configuration` with `dup` now copies
+  these lists.
+
 # Changelog 8.2.0
 
 - The sequent gem now uses ActiveRecord migrations to handle the

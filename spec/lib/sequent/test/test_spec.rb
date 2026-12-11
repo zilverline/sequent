@@ -147,6 +147,17 @@ describe 'Test Helpers' do
       expect(Sequent.command_service.class).to eq(Sequent::Test::WorkflowHelpers::FakeCommandService)
     end
 
+    it 'does not change the handlers of the configuration it restores afterwards' do
+      projector = Class.new(Sequent::Projector) { manages_no_tables }.new
+      middleware = ->(*, &invoker) { invoker.call }
+
+      Sequent.configuration.event_handlers << projector
+      Sequent.configuration.command_middleware.add(middleware)
+
+      expect(old_config.event_handlers).not_to include(projector)
+      expect(old_config.command_middleware.entries).not_to include(middleware)
+    end
+
     context 'when_event' do
       class AfterCommitCommand < Sequent::Command; end
 

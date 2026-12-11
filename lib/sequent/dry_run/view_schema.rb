@@ -17,10 +17,11 @@ module Sequent
           Sequent.logger.info "Dry run using the following projectors: #{projectors.map(&:name).join(', ')}"
 
           starting = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-          replay!(persistor, projectors:)
+          replay!(persistor, projector_classes: projectors)
           ending = Process.clock_gettime(Process::CLOCK_MONOTONIC)
 
-          Sequent.logger.info("Done migrate_dryrun for version #{Sequent.new_version} in #{ending - starting} s")
+          version = " for version #{Sequent.new_version}" if Sequent.migrations_class
+          Sequent.logger.info("Done migrate_dryrun#{version} in #{ending - starting} s")
         end
       end
 
