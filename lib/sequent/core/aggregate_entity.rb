@@ -434,10 +434,12 @@ module Sequent
           ((@children[parent_id] ||= {})[entity.class] ||= {})[entity.id] = entity
         end
 
+        # An entity that the handler of its created_by event removes is not among the children yet.
         def remove_child(parent_id, entity)
+          of_class = @children.dig(parent_id, entity.class)
+          return unless of_class&.delete(entity.id)
+
           of_parent = @children.fetch(parent_id)
-          of_class = of_parent.fetch(entity.class)
-          of_class.delete(entity.id)
           of_parent.delete(entity.class) if of_class.empty?
           @children.delete(parent_id) if of_parent.empty?
         end

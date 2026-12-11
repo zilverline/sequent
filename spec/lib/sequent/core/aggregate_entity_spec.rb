@@ -1028,6 +1028,29 @@ describe Sequent::Core::AggregateEntity do
       expect { line.remove }.to raise_error(/line-1 still has children and cannot be removed by .*LineRemoved/)
     end
 
+    it 'removes an entity from the handler of its own created_by event' do
+      line_class = Class.new(Sequent::AggregateEntity) do
+        entity_id :line_id, created_by: AggregateEntitySpec::LineAdded
+
+        def initialize(root, line_id)
+          super
+          apply AggregateEntitySpec::LineAdded, amount: 1
+        end
+
+        on AggregateEntitySpec::LineAdded do
+          remove_entity(id)
+        end
+      end
+      root_class = Class.new(Sequent::AggregateRoot) { children :lines, line_class }
+      root = root_class.new(Sequent.new_uuid)
+      line_class.new(root, 'line-1')
+
+      [root, root_class.load_from_history(:stream, root.uncommitted_events)].each do |aggregate|
+        expect(aggregate.entity('line-1')).to be_nil
+        expect(aggregate.lines).to be_empty
+      end
+    end
+
     it 'fails to remove an entity the aggregate does not have' do
       while_handling_event(invoice) do
         expect { invoice.__send__(:remove_entity, 'line-3') }.to raise_error(/has no entity line-3 to remove/)
