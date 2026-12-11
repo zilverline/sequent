@@ -108,6 +108,14 @@ module AggregateEntitySpec
       apply LinesCleared
     end
 
+    def copy_lines
+      lines.each { |line| add_line("#{line.id}-copy", line.amount) }
+    end
+
+    def remove_lines
+      lines.each(&:remove)
+    end
+
     def invariants!
       fail 'total exceeds 1000' if total > 1000
     end
@@ -767,6 +775,21 @@ describe Sequent::Core::AggregateEntity do
       expect(discounts.size).to eq(1)
       expect(discounts.key?('discount-2')).to be(true)
       expect(discounts.to_a).to eq([added])
+    end
+
+    it 'lets a command add children while it iterates them' do
+      invoice.copy_lines
+
+      expect(invoice.lines.ids).to eq(%w[line-1 line-2 line-1-copy line-2-copy])
+      expect(invoice.total).to eq(60)
+    end
+
+    it 'lets a command remove children while it iterates them' do
+      discount.remove
+      invoice.remove_lines
+
+      expect(invoice.lines).to be_empty
+      expect(invoice.total).to eq(0)
     end
 
     it 'returns the single child declared with child' do

@@ -11,6 +11,8 @@ module Sequent
     ##
     # A read-only view of the children of one entity class of a parent, keyed by id. It looks the
     # children up on every call, so it shows children added or removed after it was returned.
+    # Iterating goes over the children as they were when it started, so events applied during the
+    # iteration can add or remove children.
     class Entities
       include Enumerable
 
@@ -39,7 +41,7 @@ module Sequent
       def each(&block)
         return enum_for(:each) unless block
 
-        entities.each_value(&block)
+        entities.values.each(&block)
         self
       end
 
