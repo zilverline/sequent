@@ -91,7 +91,8 @@ also across entity classes, and it cannot be `nil`. `entity(id)` returns the ent
 `children :lines, 'InvoiceLine'` defines a reader `lines` for the entities of that class whose
 parent is the aggregate root, as an `Entities`: `lines.fetch(id)`, `lines[id]`, `lines.ids`,
 `lines.size`, and the methods of `Enumerable` over the entities, in the order in which they were
-added. `child :payment_terms, 'PaymentTerms'` defines a reader for a single child, or `nil`, and
+added. It looks them up on every call, so it also shows the lines added or removed after it was
+returned. `child :payment_terms, 'PaymentTerms'` defines a reader for a single child, or `nil`, and
 adding a second one fails.
 
 Entities declare their own children in the same way. Together these declarations are the structure

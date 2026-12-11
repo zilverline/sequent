@@ -9,43 +9,52 @@ require_relative 'helpers/apply_hooks'
 module Sequent
   module Core
     ##
-    # A read-only view of entities, keyed by id.
+    # A read-only view of the children of one entity class of a parent, keyed by id. It looks the
+    # children up on every call, so it shows children added or removed after it was returned.
     class Entities
       include Enumerable
 
-      def initialize(entities)
-        @entities = entities
+      def initialize(registry, parent, entity_class)
+        @registry = registry
+        @parent = parent
+        @entity_class = entity_class
       end
 
       def [](id)
-        @entities[id]
+        entities[id]
       end
 
       def fetch(id, ...)
-        @entities.fetch(id, ...)
+        entities.fetch(id, ...)
       end
 
       def key?(id)
-        @entities.key?(id)
+        entities.key?(id)
       end
 
       def ids
-        @entities.keys
+        entities.keys
       end
 
       def each(&block)
         return enum_for(:each) unless block
 
-        @entities.each_value(&block)
+        entities.each_value(&block)
         self
       end
 
       def size
-        @entities.size
+        entities.size
       end
 
       def empty?
-        @entities.empty?
+        entities.empty?
+      end
+
+      private
+
+      def entities
+        @registry.children_of(@parent, @entity_class)
       end
     end
 
@@ -136,8 +145,10 @@ module Sequent
           self.child_declarations = [*child_declarations, declaration].freeze
 
           define_method(name) do
-            children = sequent_entity_registry.children_of(self, declaration.entity_class)
-            single ? children.each_value.first : Entities.new(children)
+            registry = sequent_entity_registry
+            next registry.children_of(self, declaration.entity_class).each_value.first if single
+
+            Entities.new(registry, self, declaration.entity_class)
           end
         end
       end

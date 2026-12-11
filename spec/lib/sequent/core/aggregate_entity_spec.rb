@@ -672,6 +672,29 @@ describe Sequent::Core::AggregateEntity do
       expect(invoice.lines.ids).to eq(%w[line-2])
     end
 
+    it 'returns a view of the children that shows children added after it was taken' do
+      discounts = line2.discounts
+      added = invoice.add_discount('discount-2', line2, 5)
+
+      expect(discounts.ids).to eq(%w[discount-2])
+      expect(discounts.to_a).to eq([added])
+      expect(discounts.fetch('discount-2')).to be(added)
+    end
+
+    it 'returns a view of the children that keeps showing them after the last child is removed' do
+      discounts = line1.discounts
+      discount.remove
+
+      expect(discounts).to be_empty
+      expect(discounts['discount-1']).to be_nil
+
+      added = invoice.add_discount('discount-2', line1, 5)
+
+      expect(discounts.size).to eq(1)
+      expect(discounts.key?('discount-2')).to be(true)
+      expect(discounts.to_a).to eq([added])
+    end
+
     it 'returns the single child declared with child' do
       expect(line1.delivery_address).to be_nil
 
