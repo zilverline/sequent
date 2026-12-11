@@ -388,12 +388,13 @@ module Sequent
           end
 
           removes = entity_class.removes?(event)
-          fail "#{entity} still has children and cannot be removed by #{event.class}" if removes && children?(id)
+          check_no_children_to_remove(entity, event) if removes
 
           entity.handle_message(event)
           return unless @entities[id].equal?(entity)
 
           if removes
+            check_no_children_to_remove(entity, event)
             @entities.delete(id)
             remove_child(parent_id_before, entity)
           elsif entity_class.creates?(event)
@@ -402,6 +403,10 @@ module Sequent
             remove_child(parent_id_before, entity)
             add_child(entity)
           end
+        end
+
+        def check_no_children_to_remove(entity, event)
+          fail "#{entity} still has children and cannot be removed by #{event.class}" if children?(entity.id)
         end
 
         def add_child(entity)

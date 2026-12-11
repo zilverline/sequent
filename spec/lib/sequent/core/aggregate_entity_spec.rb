@@ -1003,6 +1003,31 @@ describe Sequent::Core::AggregateEntity do
       expect { invoice.clear_lines }.to raise_error(/Line: line-1 still has children and cannot be removed/)
     end
 
+    it 'fails to remove an entity whose removed_by handler adds a child to it' do
+      line_class = Class.new(Sequent::AggregateEntity) do
+        entity_id :line_id, created_by: AggregateEntitySpec::LineAdded, removed_by: AggregateEntitySpec::LineRemoved
+        children :discounts, AggregateEntitySpec::Discount
+
+        def initialize(root, line_id)
+          super
+          apply AggregateEntitySpec::LineAdded, amount: 1
+        end
+
+        def remove
+          apply AggregateEntitySpec::LineRemoved
+        end
+
+        on AggregateEntitySpec::LineRemoved do
+          line_id = id
+          add_entity(AggregateEntitySpec::Discount, 'discount-1') { @line_id = line_id }
+        end
+      end
+      root = Class.new(Sequent::AggregateRoot) { children :lines, line_class }.new(Sequent.new_uuid)
+      line = line_class.new(root, 'line-1')
+
+      expect { line.remove }.to raise_error(/line-1 still has children and cannot be removed by .*LineRemoved/)
+    end
+
     it 'fails to remove an entity the aggregate does not have' do
       while_handling_event(invoice) do
         expect { invoice.__send__(:remove_entity, 'line-3') }.to raise_error(/has no entity line-3 to remove/)
