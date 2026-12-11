@@ -120,7 +120,8 @@ module Sequent
       # Note: This will load all the aggregates in memory, so querying 100s of aggregates
       # with 100s of events could cause memory issues.
       #
-      # Aggregates loaded from the event store are checked with +invariants!+, see
+      # Aggregates loaded from the event store are checked with +check_invariants!+, which checks the entities,
+      # children first, and then the aggregate root, see
       # +Sequent::Configuration#aggregate_invariant_violation_handler+.
       #
       # Returns all aggregates or raises +AggregateNotFound+
@@ -210,7 +211,8 @@ module Sequent
       # of the different AggregateRoot's. So Events are stored
       # (and therefore published) in order in which they are `apply`-ed per AggregateRoot.
       #
-      # Before the events are stored each updated aggregate is checked with +invariants!+, see
+      # Before the events are stored each updated aggregate is checked with +check_invariants!+, which checks the
+      # entities, children first, and then the aggregate root, see
       # +Sequent::Configuration#aggregate_invariant_violation_handler+.
       #
       # The command is 'attached' for traceability purpose so we can see
@@ -288,7 +290,7 @@ module Sequent
 
       def check_invariants(aggregate, phase)
         begin
-          aggregate.invariants!
+          aggregate.check_invariants!
         rescue StandardError => e
           Sequent.configuration.aggregate_invariant_violation_handler.call(aggregate, e, phase)
         end

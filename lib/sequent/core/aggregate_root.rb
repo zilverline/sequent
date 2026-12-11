@@ -1,10 +1,9 @@
 # frozen_string_literal: true
 
 require 'base64'
-require_relative 'helpers/message_handler'
-require_relative 'helpers/autoset_attributes'
 require_relative 'helpers/unique_keys'
-require_relative 'helpers/apply_hooks'
+require_relative 'entity'
+require_relative 'aggregate_entity'
 require_relative 'stream_record'
 require_relative 'aggregate_roots'
 
@@ -61,10 +60,8 @@ module Sequent
     # +load_from_history+ functionality to be loaded_from_history, meaning a stream of events.
     #
     class AggregateRoot
-      include Helpers::MessageHandler
-      include Helpers::AutosetAttributes
+      include Entity
       include Helpers::UniqueKeys
-      include Helpers::ApplyHooks
       include SnapshotConfiguration
       extend ActiveSupport::DescendantsTracker
 
@@ -72,6 +69,18 @@ module Sequent
       # as this instance knows, or 0 when it has none.
       attr_reader :id, :uncommitted_events, :sequence_number, :stored_sequence_number
       attr_accessor :latest_snapshot_sequence_number
+
+      ##
+      # Resolves and checks the +children+ and +child+ declarations of this aggregate root and its
+      # entities. This happens on first use, so calling it is only needed to check them earlier.
+      #
+      def self.check_entities!
+        entity_configuration
+      end
+
+      def self.entity_configuration # :nodoc:
+        @entity_configuration ||= EntityConfiguration.new(self)
+      end
 
       def self.load_from_history(stream, events)
         first, *rest = events
@@ -135,13 +144,23 @@ module Sequent
         aggregate_root
       end
 
-      def to_s
-        "#{self.class.name}: #{@id}"
+      def entity(id)
+        sequent_entity_registry&.entity(id)
       end
 
-      # Override to raise when the state of this aggregate is invalid. The AggregateRepository calls it after loading
-      # the aggregate from the event store and before committing its uncommitted events.
-      def invariants!; end
+      def fetch_entity(id)
+        registry = sequent_entity_registry
+        return registry.fetch(id) if registry
+
+        fail "#{self} has no entity #{id}"
+      end
+
+      # Checks the invariants of the entities of this aggregate, the children of an entity before the entity, and then
+      # those of the aggregate root itself. Each can then rely on the state of its children being valid.
+      def check_invariants!
+        sequent_entity_registry&.check_invariants!
+        invariants!
+      end
 
       def event_stream
         EventStream.new(
@@ -184,6 +203,7 @@ module Sequent
 
       def take_snapshot
         fail "snapshots not supported by #{self.class}" unless self.class.snapshots_enabled?
+        fail "#{self} cannot take a snapshot while it handles an event" if sequent_handling_event?
 
         build_event SnapshotEvent,
                     snapshot_version: self.class.snapshot_version,
@@ -191,7 +211,11 @@ module Sequent
       end
 
       def apply_event(event)
-        handle_message(event)
+        sequent_handling_event do
+          applying_entity = take_applying_entity
+          sequent_entity_registry&.route(event, applying_entity)
+          handle_message(event)
+        end
         @sequence_number = event.sequence_number + 1
       end
 
@@ -209,32 +233,83 @@ module Sequent
       #
       def apply(event, params = {})
         event = build_event(event, params) if event.is_a?(Class)
-        run_apply_hooks(event) { apply_event(event) }
+        applying_entity = take_applying_entity
+        run_apply_hooks(event) do
+          if applying_entity
+            applying_entity.__send__(:run_apply_hooks, event) do
+              @sequent_applying_entity = applying_entity
+              apply_event(event)
+            end
+          else
+            apply_event(event)
+          end
+        end
         @uncommitted_events << event
         Sequent.configuration.aggregate_observers.each { |observer| observer.handle_message(event) }
       end
 
-      # Only apply the event if one of the attributes of the event changed
+      private
+
+      ##
+      # Adds an entity of +entity_class+ with +id+ to the aggregate while it handles an event, without
+      # an event of the entity: for example from a handler of an event of the aggregate root that
+      # holds the state of several entities. +initialize+ does not run, so the block, which runs on
+      # the entity, sets its state, the id of its parent included. Returns the entity.
       #
-      # on NameSet do |event|
-      #   @first_name = event.first_name
-      #   @last_name = event.last_name
-      # end
+      def add_entity(entity_class, id, &)
+        registry = sequent_entity_registry
+        return registry.add(entity_class, id, &) if registry
+
+        fail "#{self} can only add an entity while it handles an event" unless sequent_handling_event?
+
+        fail "#{self.class} does not contain #{entity_class}"
+      end
+
+      ##
+      # Removes the entity with +id+ from the aggregate while it handles an event, without an event of
+      # the entity. Returns the entity.
       #
-      # # The event is applied
-      # apply_if_changed NameSet, first_name: 'Ben', last_name: 'Vonk'
-      #
-      # # This event is not applied
-      # apply_if_changed NameSet, first_name: 'Ben', last_name: 'Vonk'
-      #
-      def apply_if_changed(event_class, args = {})
-        if args.empty?
-          apply event_class
-        elsif self.class
-            .event_attribute_keys(event_class)
-            .any? { |k| instance_variable_get(:"@#{k}") != args[k.to_sym] }
-          apply event_class, args
-        end
+      def remove_entity(id)
+        registry = sequent_entity_registry
+        return registry.remove(id) if registry
+
+        fail "#{self} can only remove an entity while it handles an event" unless sequent_handling_event?
+
+        fail "#{self} has no entity #{id} to remove"
+      end
+
+      # Nil for an aggregate root without entity classes, so its snapshot does not contain a registry.
+      def sequent_entity_registry
+        return @sequent_entity_registry if defined?(@sequent_entity_registry)
+        return if self.class.entity_configuration.entity_classes.empty?
+
+        @sequent_entity_registry = AggregateEntity::Registry.new(self)
+      end
+
+      # Not kept while no event is handled, so a snapshot does not contain it.
+      def sequent_handling_event
+        handling = sequent_handling_event?
+        @sequent_handling_event = true
+        yield
+      ensure
+        remove_instance_variable(:@sequent_handling_event) if !handling && sequent_handling_event?
+      end
+
+      def sequent_handling_event?
+        instance_variable_defined?(:@sequent_handling_event)
+      end
+
+      # The entity is passed in an instance variable so +apply+ and +apply_event+, which subclasses may
+      # override, keep their signatures.
+      def apply_entity_event(event, applying_entity)
+        @sequent_applying_entity = applying_entity
+        apply(event)
+      ensure
+        take_applying_entity
+      end
+
+      def take_applying_entity
+        remove_instance_variable(:@sequent_applying_entity) if instance_variable_defined?(:@sequent_applying_entity)
       end
     end
   end
