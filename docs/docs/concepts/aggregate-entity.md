@@ -73,6 +73,9 @@ end
 
 An event creates or removes the entity when its class is in the list, not a subclass of one. An event
 class can create only one entity class of an aggregate, and cannot both create and remove entities.
+An entity that still has children cannot be removed: its `removed_by` event fails, and so does
+`remove_entity`. Remove the children first, each with its own event, or from a handler of an event of
+the aggregate root that calls `remove_entity` for the children and then for the parent.
 
 A list lets an aggregate change over the years. When an entity gets a new creating event, say
 `LineImported` next to `LineAdded`, the old event stays in the list as long as events of it are
