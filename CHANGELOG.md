@@ -544,8 +544,9 @@ same API behaves differently), `Deprecated:`, `Feature:` and `Bug:`.
   longer atomic. Requires running the Sequent migrations. See [Deleting
   snapshots](https://www.sequent.io/docs/concepts/snapshotting.html#deleting-snapshots).
 
-- Bug: `rake sequent:migrate:dryrun` failed with a `NameError`. It now
-  uses its `group_target_size` argument, when given, instead of
+- Bug: `rake sequent:migrate:dryrun` failed with a `NameError`, and in
+  the replay for every matching projector. It now uses its
+  `group_target_size` argument, when given, instead of
   `replay_group_target_size`, and fails when it is not a number.
 
 - Bug: `rake -T` showed the schema names and replay settings of the

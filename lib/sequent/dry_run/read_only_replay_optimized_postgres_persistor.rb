@@ -7,7 +7,8 @@ module Sequent
     # This persistor does not persist anything. Mainly useful for
     # performance testing migrations.
     class ReadOnlyReplayOptimizedPostgresPersistor < Core::Persistors::ReplayOptimizedPostgresPersistor
-      def prepare
+      def initialize(...)
+        super
         @starting = Process.clock_gettime(Process::CLOCK_MONOTONIC)
       end
 
