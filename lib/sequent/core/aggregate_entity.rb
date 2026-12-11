@@ -127,6 +127,10 @@ module Sequent
         # or an array of event classes.
         #
         def entity_id(attribute, created_by:, removed_by: nil)
+          if Event.types.key?(attribute)
+            fail ArgumentError, "#{attribute} is set by Sequent on every event and cannot be an entity_id"
+          end
+
           self.entity_id_attribute = attribute
           self.created_by = event_classes(:created_by, created_by, attribute)
           self.removed_by = removed_by.nil? ? [].freeze : event_classes(:removed_by, removed_by, attribute)

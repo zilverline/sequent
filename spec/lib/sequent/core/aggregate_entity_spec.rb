@@ -1293,6 +1293,14 @@ describe Sequent::Core::AggregateEntity do
       end.to raise_error(ArgumentError, /EventWithoutLineId is not an event with the attribute line_id/)
     end
 
+    it 'fails for an attribute that Sequent sets on every event' do
+      %i[aggregate_id sequence_number created_at].each do |attribute|
+        expect do
+          Class.new(Sequent::AggregateEntity) { entity_id attribute, created_by: AggregateEntitySpec::LineAdded }
+        end.to raise_error(ArgumentError, /#{attribute} is set by Sequent on every event and cannot be an entity_id/)
+      end
+    end
+
     it 'fails for an empty list of events' do
       expect do
         Class.new(Sequent::AggregateEntity) { entity_id :line_id, created_by: [] }
