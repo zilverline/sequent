@@ -110,9 +110,17 @@ module Sequent
         end
 
         ##
-        # Executes the buffered statements in the current transaction.
+        # Executes the buffered statements in the current transaction, or in a transaction of their own when there is
+        # more than one, so either all changes are written or none. When a statement fails the buffer keeps all
+        # statements.
         def flush
-          ProjectionWrites.during_projection { buffer.each(&:execute) }
+          ProjectionWrites.during_projection do
+            if buffer.size > 1
+              Sequent::ApplicationRecord.transaction { buffer.each(&:execute) }
+            else
+              buffer.each(&:execute)
+            end
+          end
           clear
         end
 

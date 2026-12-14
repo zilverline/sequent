@@ -58,6 +58,15 @@ describe Sequent::Core::Persistors::BufferedPersistor do
     executed
   end
 
+  it 'writes none of the changes when a later statement of a flush fails' do
+    persistor.create_record(record_class, created_at:, aggregate_id: 'a')
+    persistor.create_record(other_record_class, created_at:, aggregate_id: 'b', status: nil)
+
+    expect { persistor.flush }.to raise_error(ActiveRecord::NotNullViolation)
+    expect(rows).to be_empty
+    expect(persistor.pending_statements).to eq 2
+  end
+
   it 'buffers none of the records of a batch when one of them cannot be created' do
     persistor.create_record(record_class, created_at:, aggregate_id: 'a')
 
