@@ -88,7 +88,8 @@ user_record.save!
 `Sequent::Projector` provides a set of methods to create/read/update/delete Records as wrapper
 around `ActiveRecord`. The reason for the extra abstraction is performance during migration of Projectors.
 During a [migration](migrations.html), a highly optimized Persistor - the `ReplayOptimizedPostgresPersistor` - 
-is used to speed up bulk inserting.
+is used to speed up bulk inserting. A third Persistor, the [`UnbufferedPersistor`](#unbufferedpersistor), writes
+every change right away like the `ActiveRecordPersistor`, without instantiating Records.
 Because of the abstraction, you need to use the provided wrapper methods.
 This poses some restrictions on how you can use `ActiveRecord` functionality.
 For instance you can not add `child` relations via the parent, as you might be used to in a "normal" ActiveRecord application.
@@ -213,8 +214,9 @@ The Records of such a class can then only be written by Projectors:
 
 Avoid callbacks that run when writing Records (like `before_save` or `after_commit`) and validations
 in such a Record class. These only run when a Projector saves a Record using the
-`ActiveRecordPersistor`, and not when replaying, so their logic belongs in the Projector, where it
-runs whichever persistor is used. Callbacks that run when reading Records, like `after_find` and
+`ActiveRecordPersistor`. They do not run with the `ReplayOptimizedPostgresPersistor` or the
+`UnbufferedPersistor`, so their logic belongs in the Projector, where it runs whichever persistor
+is used. Callbacks that run when reading Records, like `after_find` and
 `after_initialize`, are fine. A spec can check this for all Record classes of Projections using the
 `have_no_write_callbacks` matcher of `Sequent::Test::ProjectionRecordHelpers`, which ignores the
 callbacks ActiveRecord adds itself, for instance for associations:
@@ -300,6 +302,38 @@ serial column, including `id`, or a default of `now()`) is left out of the `COPY
 computes its value, like ActiveRecord does. Records that leave out different columns are loaded
 using a `COPY` per set of columns, in a single transaction per table. A computed column that a
 Projector updated to `nil` is loaded as `NULL`, like ActiveRecord updates it.
+
+### UnbufferedPersistor
+
+The `UnbufferedPersistor` writes every change to the database right away, like the
+`ActiveRecordPersistor`. It keeps Records as structs, like the `ReplayOptimizedPostgresPersistor`,
+and does not instantiate the Record class. It creates Records the same way as the
+`ReplayOptimizedPostgresPersistor`. Columns without a value get the column default of the Record
+class. The `created_at` is also the `updated_at`, unless an `updated_at` is given. A `nil` in a
+column without a default that ActiveRecord knows gets the default of the database.
+
+It reads and writes Records with prepared statements, with the values as binds. Statements of the
+same shape, like updates of the same columns of a table, have the same SQL, so the database reuses
+the prepared statement. Reading returns structs with all columns. A value assigned to a Record
+keeps its Ruby class. It is cast to the column type when it is written, so the stored value is the
+same as with the `ActiveRecordPersistor`. No callbacks or validations of the Record class run, the
+same as in a replay with the `ReplayOptimizedPostgresPersistor`.
+
+To use it, pass it to the `new` of the Projector:
+
+```ruby
+Sequent.configure do |config|
+  config.event_handlers = [
+    UserProjector.new(Sequent::Core::Persistors::UnbufferedPersistor.new),
+  ]
+end
+```
+
+Autoregistration creates Projectors without an argument, so these use the `ActiveRecordPersistor`.
+
+Sequent checks the persistors with the same specs. They store the same values, defaults and timestamps,
+and read and update Records the same way, so one can replace another without changing the
+projected data.
 
 ## Known limitations
 
