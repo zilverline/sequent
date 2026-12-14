@@ -79,7 +79,7 @@ module Sequent
         private
 
         # Records the event handler classes without instantiating them.
-        def process_events(event_handlers, events)
+        def process_events(event_handlers, events, **)
           handler_classes = event_handlers.map { |handler| Sequent::Core::Helpers::EventHandlers.handler_class(handler) }
           events.each { |event| process_event(handler_classes, event) }
         end

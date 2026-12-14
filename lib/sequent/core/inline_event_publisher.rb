@@ -16,13 +16,13 @@ module Sequent
 
       private
 
-      def process_events(event_handlers, events)
+      def process_events(event_handlers, events, transaction_instances: nil)
         projectors, other_handlers = event_handlers.partition do |event_handler|
           Helpers::EventHandlers.handler_class(event_handler) < Projector
         end
         plan = Helpers::DispatchPlan.new(projectors + other_handlers)
         instances = {}
-        events.each { |event| process_event(plan, event, instances) }
+        events.each { |event| process_event(plan, event, instances, transaction_instances) }
 
         instances.each_value do |handler|
           with_publish_event_error(handler, events.last) { handler.flush } if handler.is_a?(Projector)
@@ -31,7 +31,7 @@ module Sequent
 
       # Dispatches the +event+ to the event handlers of the +plan+ that handle it, instantiating the event handler
       # classes in +instances+ when these handle their first event.
-      def process_event(plan, event, instances)
+      def process_event(plan, event, instances, transaction_instances)
         fail ArgumentError, 'event is required' if event.nil?
 
         Sequent.logger.debug("[InlineEventPublisher] Publishing event #{event.class}") if Sequent.logger.debug?
@@ -41,7 +41,7 @@ module Sequent
             match = entry.for_event(event)
             next unless match
 
-            handler = event_handler_instance(match.event_handler, instances)
+            handler = event_handler_instance(match.event_handler, instances, transaction_instances)
             if match.handler_blocks
               handler.dispatch_message(event, match.handler_blocks)
             else
@@ -51,10 +51,10 @@ module Sequent
         end
       end
 
-      def event_handler_instance(event_handler, instances)
+      def event_handler_instance(event_handler, instances, transaction_instances)
         return event_handler unless event_handler.is_a?(Class)
 
-        instances[event_handler] ||= instantiate_event_handler(event_handler)
+        instances[event_handler] ||= instantiate_event_handler(event_handler, transaction_instances)
       end
     end
   end

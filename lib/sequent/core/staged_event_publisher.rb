@@ -88,6 +88,7 @@ module Sequent
         @processing_key = :"#{key}_processing"
         @pending_key = :"#{key}_pending"
         @deferring_key = :"#{key}_deferring"
+        @transaction_instances_key = :"#{key}_transaction_instances"
       end
 
       ##
@@ -178,7 +179,11 @@ module Sequent
           stage_events = pending[stage_index]
           pending[stage_index] = []
 
-          @dispatchers[stage_index].handle_events(stage_events, stage_event_handlers(stage_index))
+          @dispatchers[stage_index].handle_events(
+            stage_events,
+            stage_event_handlers(stage_index),
+            transaction_instances:,
+          )
 
           # Any events published by this stage's event handlers need to be handled by all stages.
           add_pending(take_queued_events)
@@ -230,9 +235,16 @@ module Sequent
         end
       end
 
+      # The instances of the event handlers with the +:transaction+ lifetime, which all stages share until
+      # the events of the transaction are handled (see +clear_pending+).
+      def transaction_instances
+        Thread.current[@transaction_instances_key] ||= {}
+      end
+
       def clear_pending
         Thread.current[@pending_key] = nil
         Thread.current[@event_handlers_key] = nil
+        Thread.current[@transaction_instances_key] = nil
       end
 
       def configuration

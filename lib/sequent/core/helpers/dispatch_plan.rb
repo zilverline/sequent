@@ -9,8 +9,9 @@ module Sequent
       # projectors) are determined once per event class. Other event handlers are matched for every event, when their
       # turn comes, so their matchers see the changes of the event handlers before them.
       #
-      # The event handlers are registered event handlers: instances, or classes that the event publisher instantiates.
-      # An event handler that is not a message handler gets every event using +handle_message+.
+      # The event handlers are registered event handlers: instances, or classes (with the +:command+ or
+      # +:transaction+ lifetime) that the event publisher instantiates. An event handler that is not a message handler
+      # gets every event using +handle_message+.
       #
       # A dispatch plan is meant for a single batch of events, since it does not notice changes to the handlers of the
       # event handlers.

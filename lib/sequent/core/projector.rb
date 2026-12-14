@@ -132,6 +132,15 @@ module Sequent
       # of the next commands use its projections.
       class_attribute :phase, instance_writer: false, default: :inline
 
+      ##
+      # The lifetime of the instances of this projector. With the +:singleton+ lifetime a single instance is
+      # registered, which handles the events of every command and thread. With the +:command+ lifetime the
+      # class is registered, and the event publisher creates a new instance for the events of every command,
+      # like a controller is created for every request. With the +:transaction+ lifetime the instance handles
+      # the events of all commands of the transaction, so it can keep state across these. Without a lifetime,
+      # projectors in the +bulk+ phase have the +:command+ lifetime, and all others the +:singleton+ lifetime.
+      class_attribute :lifetime, instance_writer: false, default: nil
+
       def self.on(*args, **opts, &block)
         fail ArgumentError, 'only type based event handlers are allowed for projectors' unless args.all?(Class)
 

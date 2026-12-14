@@ -380,11 +380,6 @@ same API behaves differently), `Deprecated:`, `Feature:` and `Bug:`.
   anymore. `EventPublisher::PublishEventError` is
   `Sequent::Core::PublishEventError`.
 
-- Breaking: autoregistration registers the event handler classes, which
-  get a new instance for every batch of events they handle. Code that
-  looks for instances in `Sequent.configuration.event_handlers` must use
-  `event_handler_classes` instead.
-
 - Deprecated: `Sequent::Core::Oj` warns, once, and calls
   `Sequent::Core::Json`. Use `Sequent::Core::Json`.
 
@@ -525,6 +520,18 @@ same API behaves differently), `Deprecated:`, `Feature:` and `Bug:`.
     end
   end
   ```
+
+- Feature: projectors and workflows have a `lifetime`: `:singleton`
+  registers a single instance, as before, and `:command` (in the
+  `inline` and `bulk` phases) or `:transaction` (in every phase)
+  registers the class, which gets a new instance for the events of
+  every command, or one instance for the events of all commands of a
+  transaction, like a controller for every request.
+  `bulk` event handlers have the `:command` lifetime by default.
+  Autoregistration fails on a lifetime that the phase does not allow,
+  and on a registration that does not match the lifetime. Code that
+  looks for instances in `Sequent.configuration.event_handlers` must use
+  `event_handler_classes` instead.
 
 - Bug: the `on_progress` callback of a replay received `nil` for the
   aggregate id of every replayed event, since the replay only selects

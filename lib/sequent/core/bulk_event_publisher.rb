@@ -14,12 +14,13 @@ module Sequent
 
       private
 
-      def process_events(event_handlers, events)
+      def process_events(event_handlers, events, transaction_instances: nil)
         plan = Helpers::DispatchPlan.new(event_handlers)
         event_handlers.each do |event_handler|
           next unless with_publish_event_error(event_handler, events.first) { plan.handles_any?(event_handler, events) }
 
-          handler = event_handler.is_a?(Class) ? instantiate_event_handler(event_handler) : event_handler
+          handler = event_handler
+          handler = instantiate_event_handler(event_handler, transaction_instances) if event_handler.is_a?(Class)
           events.each do |event|
             with_publish_event_error(handler, event) do
               dispatch(handler, event, plan.handler_blocks(event, event_handler))

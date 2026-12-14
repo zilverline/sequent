@@ -57,8 +57,13 @@ module Sequent
         ##
         # Handles the +events+ using the +event_handlers+. Used by the +StagedEventPublisher+ to let a
         # stage handle a batch of events.
-        def handle_events(events, event_handlers)
-          process_events(event_handlers, events)
+        #
+        # @param transaction_instances the instances of the event handler classes with the +:transaction+
+        #   lifetime, by class, which the stages of a transaction share. Without it, as when the publisher
+        #   is used on its own, these get a new instance for every batch, like those with the +:command+
+        #   lifetime.
+        def handle_events(events, event_handlers, transaction_instances: nil)
+          process_events(event_handlers, events, transaction_instances:)
         end
 
         ##
@@ -79,8 +84,12 @@ module Sequent
           @publishing_key ||= :"#{self.class.name}_#{object_id}_publishing"
         end
 
-        def instantiate_event_handler(handler_class)
-          handler_class.new
+        # A new instance of the +handler_class+, or the instance in +transaction_instances+ for an event
+        # handler with the +:transaction+ lifetime.
+        def instantiate_event_handler(handler_class, transaction_instances)
+          return handler_class.new unless transaction_instances && EventHandlers.lifetime(handler_class) == :transaction
+
+          transaction_instances[handler_class] ||= handler_class.new
         end
 
         # Raises a PublishEventError for the +event+ when the block fails, unless it failed with a

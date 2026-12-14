@@ -35,7 +35,7 @@ describe Sequent::Core::StagedEventPublisher do
       @log = log
     end
 
-    def handle_events(events, event_handlers)
+    def handle_events(events, event_handlers, **)
       @log << [@name, events.map(&:class)]
       super
     end
@@ -112,7 +112,7 @@ describe Sequent::Core::StagedEventPublisher do
 
   it 'clears the events queue when a stage fails' do
     failing_stage = Class.new(Sequent::Core::InlineEventPublisher) do
-      def handle_events(_events, _event_handlers)
+      def handle_events(_events, _event_handlers, **)
         fail 'stage failed'
       end
     end.new
@@ -384,6 +384,36 @@ describe Sequent::Core::StagedEventPublisher do
         [:before_commit, aggregate_ids[0]],
         [:before_commit, aggregate_ids[1]],
       ]
+    end
+
+    class TransactionPhasedTestWorkflow < Sequent::Core::Workflow
+      self.skip_autoregister = true
+      self.phase = :before_commit
+      self.lifetime = :transaction
+
+      class << self
+        attr_accessor :handled
+      end
+
+      on PhasedTestEvent do |event|
+        self.class.handled << [self, event.aggregate_id]
+      end
+    end
+
+    it 'gives a workflow with the transaction lifetime a new instance for the events of every transaction' do
+      Sequent.configuration.event_publisher = described_class.with_phases
+      Sequent.configuration.event_handlers = [TransactionPhasedTestWorkflow]
+      TransactionPhasedTestWorkflow.handled = []
+      transactions = Array.new(2) { [Sequent.new_uuid, Sequent.new_uuid] }
+
+      transactions.each do |aggregate_ids|
+        Sequent.command_service.execute_commands(*aggregate_ids.map { |id| StartPhasedTestCase.new(aggregate_id: id) })
+      end
+
+      instances, handled_aggregate_ids = TransactionPhasedTestWorkflow.handled.transpose
+      expect(handled_aggregate_ids).to eq transactions.flatten
+      expect(instances.each_slice(2).map { |slice| slice.uniq.size }).to eq [1, 1]
+      expect(instances.first).not_to equal instances.last
     end
 
     context 'with a bulk projector' do
