@@ -6,8 +6,8 @@ module Sequent
   module Core
     module Helpers
       ##
-      # Hooks run code before, after or around each event an aggregate root applies, for example to
-      # check a condition that must hold before and after every change:
+      # Hooks run code before, after or around each event an aggregate root or entity applies, for
+      # example to check a condition that must hold before and after every change:
       #
       #   class Invoice < Sequent::AggregateRoot
       #     before_apply(except: InvoiceCreated) { |event| fail 'invoice is sent' if @sent }

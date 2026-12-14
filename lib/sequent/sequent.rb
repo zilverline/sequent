@@ -84,6 +84,7 @@ module Sequent
   Command = Sequent::Core::Command
   CommandHandler = Sequent::Core::BaseCommandHandler
   AggregateRoot = Sequent::Core::AggregateRoot
+  AggregateEntity = Sequent::Core::AggregateEntity
   AggregateObserver = Sequent::Core::AggregateObserver
   Projector = Sequent::Core::Projector
   Workflow = Sequent::Core::Workflow

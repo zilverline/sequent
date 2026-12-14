@@ -30,6 +30,8 @@ docs:
         url: /docs/concepts/aggregate-repository.html
       - title: AggregateRoot
         url: /docs/concepts/aggregate-root.html
+      - title: AggregateEntity
+        url: /docs/concepts/aggregate-entity.html
       - title: Command
         url: /docs/concepts/command.html
       - title: CommandHandler

@@ -35,7 +35,8 @@ The threshold and version are class attributes, so subclasses of an aggregate th
 The snapshot format is versioned, with the default version being 1. If the implementation of an
 aggregate changes (e.g. a new field is added, or a hash changed into an array, etc) the snapshot
 format becomes incompatible. Either increase the version, or delete all snapshots when the new
-version of your application is deployed.
+version of your application is deployed. The [entities](aggregate-entity.html) of an aggregate are
+part of its snapshot, so this also applies to a change to an entity.
 
 Increasing the version supports rolling upgrades, where the old and the new version of your
 application run at the same time:
