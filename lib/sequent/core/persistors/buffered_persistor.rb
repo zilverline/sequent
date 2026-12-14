@@ -48,7 +48,8 @@ module Sequent
       # memory and only writes their final state with +COPY+. Combined and moved statements can show a different state
       # in between to checks across rows: unique and exclusion constraints that are not deferred, foreign keys,
       # triggers (a replay never fires update or delete triggers either), row level security policies, and generated
-      # columns used in a where clause. A projector whose tables rely on those uses the +UnbufferedPersistor+.
+      # columns used in a where clause. A projector whose tables rely on those uses the +UnbufferedPersistor+. When a
+      # flush fails after statements were moved, its error says so.
       #
       # The statements are executed by +Statements+, as prepared statements, so no models are instantiated, and no
       # validations or callbacks are executed. An update that +Statements+ leaves to ActiveRecord, like one with a
@@ -66,9 +67,15 @@ module Sequent
         # The number of times the buffer was flushed because a table with pending changes was read.
         attr_reader :read_flushes
 
+        REORDERED_NOTE = 'The BufferedPersistor combined statements out of their original order. A projector whose ' \
+                         'tables check across rows (constraints that are not deferred, triggers, row level security) ' \
+                         'should use the UnbufferedPersistor.'
+        private_constant :REORDERED_NOTE
+
         def initialize
           @buffer = []
           @read_flushes = 0
+          @reordered = false
         end
 
         def create_record(record_class, values, &block)
@@ -112,7 +119,7 @@ module Sequent
         ##
         # Executes the buffered statements in the current transaction, or in a transaction of their own when there is
         # more than one, so either all changes are written or none. When a statement fails the buffer keeps all
-        # statements.
+        # statements. When statements were executed out of their original order, the error says so in its message.
         def flush
           ProjectionWrites.during_projection do
             if buffer.size > 1
@@ -122,12 +129,17 @@ module Sequent
             end
           end
           clear
+        rescue StandardError => e
+          raise unless @reordered
+
+          raise e.exception("#{e.message}\n#{REORDERED_NOTE}"), cause: e.cause
         end
 
         ##
         # Discards the buffered statements.
         def clear
           @buffer = []
+          @reordered = false
         end
 
         ##
@@ -173,7 +185,11 @@ module Sequent
         def merge_with_earlier(operation)
           buffer.reverse_each do |earlier|
             next unless earlier.table_name == operation.table_name
-            return true if earlier.merge(operation)
+
+            if earlier.merge(operation)
+              @reordered ||= !earlier.equal?(buffer.last)
+              return true
+            end
             return false unless operation.independent_of?(earlier)
           end
           false

@@ -274,6 +274,69 @@ describe Sequent::Core::Persistors::BufferedPersistor do
     end
   end
 
+  describe 'a flush that fails' do
+    class UniqueBufferedPersistorTest < Sequent::ApplicationRecord; end
+
+    let(:record_class) { UniqueBufferedPersistorTest }
+    let(:x) { record_class.create!(a: 1, b: 'old') }
+    let(:y) { record_class.create!(a: 1, b: 'new') }
+
+    before do
+      Sequent::ApplicationRecord.connection.execute(<<~SQL)
+        CREATE TABLE unique_buffered_persistor_tests (
+          id bigserial PRIMARY KEY,
+          a integer NOT NULL,
+          b character varying NOT NULL,
+          status character varying,
+          UNIQUE (a, b)
+        )
+      SQL
+      record_class.reset_column_information
+      x
+      y
+    end
+
+    after do
+      persistor.clear
+      Sequent::ApplicationRecord.connection.execute('DROP TABLE unique_buffered_persistor_tests')
+      record_class.reset_column_information
+    end
+
+    it 'says that statements were combined out of their original order' do
+      persistor.update_all_records(record_class, {id: x.id}, {status: 'changed'})
+      persistor.update_all_records(record_class, {id: y.id}, {a: 2})
+      persistor.update_all_records(record_class, {id: x.id}, {b: 'new'})
+
+      expect(persistor.pending_statements).to eq 2
+      expect { persistor.flush }.to raise_error(ActiveRecord::RecordNotUnique) do |error|
+        expect(error.message).to include('combined statements out of their original order')
+        expect(error.message).to include('should use the UnbufferedPersistor')
+        expect(error.cause).to be_a(PG::UniqueViolation)
+      end
+    end
+
+    it 'leaves the error as it is when no statements were reordered' do
+      persistor.update_all_records(record_class, {id: x.id}, {status: 'changed'})
+      persistor.update_all_records(record_class, {id: x.id}, {b: 'new'})
+
+      expect { persistor.flush }.to raise_error(ActiveRecord::RecordNotUnique) do |error|
+        expect(error.message).not_to include('BufferedPersistor')
+      end
+    end
+
+    it 'leaves the error as it is after a flush that reordered statements' do
+      persistor.update_all_records(record_class, {id: x.id}, {status: 'changed'})
+      persistor.update_all_records(record_class, {id: y.id}, {status: 'changed'})
+      persistor.update_all_records(record_class, {id: x.id}, {a: 3})
+      persistor.flush
+      persistor.update_all_records(record_class, {id: y.id}, {a: 3, b: 'old'})
+
+      expect { persistor.flush }.to raise_error(ActiveRecord::RecordNotUnique) do |error|
+        expect(error.message).not_to include('BufferedPersistor')
+      end
+    end
+  end
+
   describe 'compared to the ActiveRecordPersistor' do
     COLUMNS = %i[aggregate_id sequence_number name amount].freeze
 
