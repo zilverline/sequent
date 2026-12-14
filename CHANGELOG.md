@@ -353,6 +353,12 @@ same API behaves differently), `Deprecated:`, `Feature:` and `Bug:`.
   no more commands queued (using the new `defer_events` and
   `handle_deferred_events`).
 
+- Behaviour: the event publishers match each event handler once per
+  event class, or once per event for handlers with other matchers, and
+  pass the matched handler blocks on using
+  `MessageHandler#dispatch_message`. Publishing 1,000 events to 100
+  projectors takes 7.5 ms instead of 37 ms.
+
 - Breaking: storing events no longer starts a subtransaction to report
   a unique key held by another aggregate. A transaction that stored
   events more than 64 times overflowed PostgreSQL's subtransaction
