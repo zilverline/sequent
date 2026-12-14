@@ -356,8 +356,8 @@ same API behaves differently), `Deprecated:`, `Feature:` and `Bug:`.
 - Behaviour: the event publishers match each event handler once per
   event class, or once per event for handlers with other matchers, and
   pass the matched handler blocks on using
-  `MessageHandler#dispatch_message`. Publishing 1,000 events to 100
-  projectors takes 7.5 ms instead of 37 ms.
+  `MessageHandler#handle_matched_message`. Publishing 1,000 events to
+  100 projectors takes 7.5 ms instead of 37 ms.
 
 - Breaking: storing events no longer starts a subtransaction to report
   a unique key held by another aggregate. A transaction that stored
@@ -379,6 +379,11 @@ same API behaves differently), `Deprecated:`, `Feature:` and `Bug:`.
   Overriding how the `EventPublisher` dispatches events has no effect
   anymore. `EventPublisher::PublishEventError` is
   `Sequent::Core::PublishEventError`.
+
+- Breaking: `MessageHandler#dispatch_message` is removed, since it is
+  not invoked for batch handler blocks; use the handler hooks instead.
+  `handle_message` and the new `handle_messages` return the number of
+  handler blocks invoked and take an `on_error` callable.
 
 - Deprecated: `Sequent::Core::Oj` warns, once, and calls
   `Sequent::Core::Json`. Use `Sequent::Core::Json`.
@@ -412,7 +417,7 @@ same API behaves differently), `Deprecated:`, `Feature:` and `Bug:`.
 - Feature: message handlers (like projectors and workflows) support
   `before_handler`, `after_handler` and `around_handler` hooks that run
   around each invocation of a handler block, for example to add
-  instrumentation. Prefer these over overriding `dispatch_message`. See
+  instrumentation. See
   [Hooks around message
   handlers](https://www.sequent.io/docs/concepts/advanced.html#hooks-around-message-handlers).
 
@@ -532,6 +537,18 @@ same API behaves differently), `Deprecated:`, `Feature:` and `Bug:`.
   and on a registration that does not match the lifetime. Code that
   looks for instances in `Sequent.configuration.event_handlers` must use
   `event_handler_classes` instead.
+
+- Feature: message handlers can handle a batch of messages at once
+  using `on_batch`. `handle_messages` passes consecutive matching
+  messages to these handlers as one batch, in order with the `on`
+  handlers. The `bulk` and `before_commit` phases, and replaying, pass
+  all their events at once.
+
+  ```ruby
+  on_batch PostAdded do |events|
+    create_records(PostRecord, events.map { |event| {aggregate_id: event.aggregate_id} })
+  end
+  ```
 
 - Bug: the `on_progress` callback of a replay received `nil` for the
   aggregate id of every replayed event, since the replay only selects

@@ -80,6 +80,10 @@ describe Sequent::Core::InlineEventPublisher do
 
       attr_accessor :log
 
+      on_batch EventAdded do |events|
+        log << [:projector_batch, events.map(&:sequence_number)]
+      end
+
       on EventAdded do |event|
         log << [:projector, event.sequence_number]
       end
@@ -123,8 +127,10 @@ describe Sequent::Core::InlineEventPublisher do
       described_class.new.publish_events(events, event_handlers: [workflow, projector])
 
       expect(log).to eq [
+        [:projector_batch, [1]],
         [:projector, 1],
         [:workflow, 1],
+        [:projector_batch, [2]],
         [:projector, 2],
         [:workflow, 2],
       ]
@@ -199,7 +205,8 @@ describe Sequent::Core::InlineEventPublisher do
     it 'handles events in bulk using a projector instance with its own persistor' do
       Sequent::Core::BulkEventPublisher.new.publish_events(events, event_handlers: [projector])
 
-      expect(log).to eq [[:projector, 1], [:projector, 2]]
+      # The projector also handles each event individually, so the events are handled in order.
+      expect(log).to eq [[:projector_batch, [1]], [:projector, 1], [:projector_batch, [2]], [:projector, 2]]
     end
   end
 
@@ -280,16 +287,16 @@ describe Sequent::Core::InlineEventPublisher do
 
           def self.name = 'DefaultPhasesBulkProjector'
 
-          on EventAdded do |event|
-            log << [:bulk, event.sequence_number]
+          on_batch EventAdded do |events|
+            log << [:bulk, events.map(&:sequence_number)]
           end
         end
         before_commit_workflow = Class.new(Sequent::Core::Workflow) do
           self.skip_autoregister = true
           self.phase = :before_commit
 
-          on EventAdded do |event|
-            log << [:before_commit, event.sequence_number]
+          on_batch EventAdded do |events|
+            log << [:before_commit, events.map(&:sequence_number)]
           end
         end
         Sequent.configuration.event_handlers << bulk_projector << before_commit_workflow.new
@@ -298,7 +305,7 @@ describe Sequent::Core::InlineEventPublisher do
         Sequent.command_service.execute_commands TriggerTestCase.new(aggregate_id: Sequent.new_uuid)
 
         expect(Sequent.configuration.event_publisher.event_publisher.phases).to eq %i[bulk inline before_commit]
-        expect(log).to eq [[:bulk, 1], [:before_commit, 1]]
+        expect(log).to eq [[:bulk, [1]], [:before_commit, [1]]]
         expect(test_event_handler.sequence_numbers).to eq [1]
       end
 
