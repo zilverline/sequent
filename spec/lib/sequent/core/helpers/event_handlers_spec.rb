@@ -97,6 +97,13 @@ describe Sequent::Core::Helpers::EventHandlers do
       expect { described_class.ensure_valid!([bulk_projector.new]) }
         .to raise_error(ArgumentError, /has the command lifetime, so register the class/)
     end
+
+    it 'fails for a registered projector instance with a BufferedPersistor' do
+      projector = inline_projector.new(Sequent::Core::Persistors::BufferedPersistor.new)
+
+      expect { described_class.ensure_valid!([projector]) }
+        .to raise_error(ArgumentError, /registered as an instance that uses a BufferedPersistor/)
+    end
   end
 
   describe 'autoregistration' do

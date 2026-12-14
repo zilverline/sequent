@@ -69,7 +69,8 @@ module Sequent
         end
 
         ##
-        # Fails when an event handler is registered in a way that does not match its lifetime.
+        # Fails when an event handler is registered in a way that does not match its lifetime, or when a
+        # registered projector instance uses a +BufferedPersistor+, which only the event publisher flushes.
         def self.ensure_valid!(event_handlers)
           event_handlers.each do |event_handler|
             handler_class = handler_class(event_handler)
@@ -84,6 +85,22 @@ module Sequent
               fail ArgumentError,
                    "#{handler_class} has the #{lifetime} lifetime, so register the class instead of an instance"
             end
+          end
+          ensure_no_buffered_instances!(event_handlers)
+        end
+
+        ##
+        # Fails when a registered projector instance uses a +BufferedPersistor+. Only the event publisher
+        # flushes, and only the projectors it instantiates, so the changes of such an instance would not be
+        # written, and all threads would share its buffer.
+        def self.ensure_no_buffered_instances!(event_handlers)
+          event_handlers.each do |event_handler|
+            next unless event_handler.is_a?(Projector) && event_handler.persistor.is_a?(Persistors::BufferedPersistor)
+
+            fail ArgumentError,
+                 "#{event_handler.class} is registered as an instance that uses a BufferedPersistor, which the event " \
+                 'publisher only flushes for the projectors it instantiates: register the class with the command ' \
+                 'lifetime (self.lifetime = :command) instead, or use another persistor'
           end
         end
 

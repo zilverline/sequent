@@ -14,6 +14,8 @@ module Sequent
       private
 
       def process_events(event_handlers, events, transaction_instances: nil)
+        Helpers::EventHandlers.ensure_no_buffered_instances!(event_handlers)
+
         plan = Helpers::DispatchPlan.new(event_handlers)
         event_handlers.each do |event_handler|
           with_publish_event_error(event_handler, events.first) do

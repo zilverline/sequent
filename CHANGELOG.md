@@ -550,6 +550,18 @@ same API behaves differently), `Deprecated:`, `Feature:` and `Bug:`.
   end
   ```
 
+- Feature: projectors with the `:command` lifetime, which `bulk`
+  projectors have by default, use a `BufferedPersistor` by default
+  (`Projector#default_persistor`), so the records they create in a
+  table are inserted using a single statement, also when they handle
+  one event at a time. In the `inline` phase their changes are written
+  before a workflow handles an event and after the events of each
+  command, so a workflow sees the changes of the event it handles and
+  of the earlier events. Autoregistration and publishing fail when a
+  registered projector instance uses a `BufferedPersistor`, since
+  nothing flushes it. Buffering is opt-in for `inline` projectors: set
+  `self.lifetime = :command` in their base class.
+
 - Bug: the `on_progress` callback of a replay received `nil` for the
   aggregate id of every replayed event, since the replay only selects
   the event type and JSON. The ids are taken from the events.

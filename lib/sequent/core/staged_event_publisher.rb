@@ -52,9 +52,14 @@ module Sequent
       # - +bulk+: the projectors with the +bulk+ phase, which handle all events of each command at
       #   once.
       # - +inline+: the projectors and workflows with the +inline+ phase (the default), which handle
-      #   the events of each command right away, one event at a time.
+      #   the events of each command right away, one event at a time. The projectors write their
+      #   changes before a workflow handles an event, and after the last event of the command.
       # - +before_commit+: the workflows with the +before_commit+ phase, which handle the events of
       #   all commands at once when no more commands are queued.
+      #
+      # So the command handler of the next command, the +before_commit+ workflows and the commit see
+      # all changes of the projectors. See
+      # https://www.sequent.io/docs/concepts/event-handler-phases.html.
       #
       # To only publish events to the active projectors, wrap it in an
       # +ActiveProjectorsEventPublisher+.
