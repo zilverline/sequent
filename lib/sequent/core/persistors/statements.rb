@@ -36,22 +36,23 @@ module Sequent
           end
 
           ##
-          # Inserts the records, and returns the +ActiveRecord::Result+ with the values of the +returning+ columns.
-          # Columns without a value that the database can default are left out of the statement, so consecutive
-          # records with different columns are inserted by separate statements, which keeps their order. Separate
-          # statements are executed in a transaction, so either all records are inserted or none.
+          # Inserts the records, and returns the +ActiveRecord::Result+ with the values of the +returning+ columns, in
+          # the order of the records. Columns without a value that the database can default are left out of the
+          # statement, so consecutive records with different columns are inserted by separate statements, which keeps
+          # their order. Separate statements are executed in a transaction, so either all records are inserted or none.
           def execute(returning: false)
-            slices = slices_to_insert
-            if slices.size > 1
-              record_class.transaction { slices.map { |columns, rows| insert(columns, rows, returning) }.last }
-            elsif slices.one?
-              insert(*slices.first, returning)
+            statements = statements_to_execute
+            if statements.size > 1
+              record_class.transaction { statements.map { |statement| send(*statement, returning) }.last }
+            elsif statements.one?
+              send(*statements.first, returning)
             end
           end
 
           private
 
-          def slices_to_insert
+          # The inserts as [method, columns, rows].
+          def statements_to_execute
             default_columns = RecordStructs.record_class(record_class).default_columns
             rows = records.map do |record|
               record.to_h.reject do |column, value|
@@ -60,7 +61,11 @@ module Sequent
             end
             rows.chunk_while { |row, next_row| row.keys == next_row.keys }.flat_map do |group|
               columns = group.first.keys
-              slices(group, columns).map { |slice| [columns, slice] }
+              if group.size > 1 && Statements.unnestable?(record_class, columns)
+                [[:insert_unnest, columns, group]]
+              else
+                slices(group, columns).map { |slice| [:insert_values, columns, slice] }
+              end
             end
           end
 
@@ -70,13 +75,30 @@ module Sequent
             rows.each_slice(MAX_BIND_PARAMETERS / columns.size)
           end
 
-          def insert(columns, rows, returning)
+          def insert_values(columns, rows, returning)
             returning = returning ? Array(returning) : []
             sql = Statements.cached(:insert, record_class, columns, rows.size, returning) do
               Statements.insert_sql(record_class, columns, rows.size, returning)
             end
             binds = rows.flat_map { |row| columns.map { |column| Statements.bind(record_class, column, row[column]) } }
             Statements.execute(record_class, sql, binds, 'Insert', prepare: rows.size == 1)
+          end
+
+          def insert_unnest(columns, rows, returning)
+            returning = returning ? Array(returning) : []
+            sql = Statements.cached(:insert_unnest, record_class, columns, returning) do
+              Statements.unnest_sql(record_class, columns, returning)
+            end
+            binds = columns.map do |column|
+              Statements.unnest_bind(
+                record_class,
+                column,
+                rows.map do |row|
+                  row[column]
+                end,
+              )
+            end
+            Statements.execute(record_class, sql, binds, 'Insert')
           end
         end
 
@@ -207,16 +229,16 @@ module Sequent
             name = column.to_s
             return nil unless record_class.columns_hash.key?(name)
 
-            kind = condition_kind(record_class.type_for_attribute(name), value) or return nil
+            kind = condition_kind(array_column?(record_class, name), value) or return nil
             [name, value, kind]
           end
         end
 
-        def self.condition_kind(type, value)
+        def self.condition_kind(array_column, value)
           case value
           when nil then :null
           when Array
-            return if type.is_a?(ActiveRecord::ConnectionAdapters::PostgreSQL::OID::Array)
+            return if array_column
             return unless value.all? { |element| element.nil? || scalar?(element) }
 
             present = value.compact
@@ -274,6 +296,56 @@ module Sequent
           end
           sql += " RETURNING #{returning.map { |column| quote(record_class, column) }.join(', ')}" if returning.any?
           sql
+        end
+
+        # Whether rows with these columns can be inserted with +unnest+, which flattens multi-dimensional arrays, so
+        # not when a column is an array itself. Rows without columns are inserted with +DEFAULT VALUES+.
+        def self.unnestable?(record_class, columns)
+          columns.any? && columns.none? { |column| array_column?(record_class, column.to_s) }
+        end
+
+        # Whether the column is an array. The type of its attribute need not be an array type, as with +normalizes+.
+        def self.array_column?(record_class, name)
+          record_class.columns_hash.fetch(name).array?
+        end
+
+        # The arrays are cast to the types of the columns without their length, precision or scale: an explicit cast
+        # truncates a string that is too long, where inserting it fails, as it does with the other inserts. The rows are
+        # inserted in the order of the arrays, and so returned in that order.
+        def self.unnest_sql(record_class, columns, returning)
+          arrays = columns.each_with_index.map do |column, index|
+            "$#{index + 1}::#{base_type(record_class, column)}[]"
+          end
+          quoted_columns = columns.map { |name| quote(record_class, name) }.join(', ')
+          sql = "INSERT INTO #{record_class.quoted_table_name} (#{quoted_columns}) "
+          return sql + "SELECT * FROM unnest(#{arrays.join(', ')})" if returning.empty?
+
+          values = Array.new(columns.size) { |index| "v#{index + 1}" }.join(', ')
+          sql + "SELECT #{values} FROM unnest(#{arrays.join(', ')}) WITH ORDINALITY AS input(#{values}, position) " \
+                "ORDER BY position RETURNING #{returning.map { |column| quote(record_class, column) }.join(', ')}"
+        end
+
+        # The qualified name of the type of the column, without its length, precision or scale. The name that
+        # +format_type+ gives without them is not that type for every column: +character+ is +character(1)+.
+        def self.base_type(record_class, column)
+          oid = Integer(record_class.columns_hash.fetch(column.to_s).sql_type_metadata.oid)
+          record_class.connection.select_value(<<~SQL, 'SCHEMA')
+            SELECT format('%I.%I', nspname, typname) FROM pg_type JOIN pg_namespace ON pg_namespace.oid = typnamespace
+             WHERE pg_type.oid = #{oid}
+          SQL
+        end
+
+        # The bind with the +values+ of a column, one for every row. A JSON value that is an array would be read as
+        # a dimension of the bind, so JSON values are serialized first and bound as text, which the cast in the SQL
+        # reads as JSON.
+        def self.unnest_bind(record_class, column, values)
+          name = column.to_s
+          type = record_class.type_for_attribute(name)
+          return array_bind(record_class, name, values) unless %i[json jsonb].include?(type.type)
+
+          texts = ActiveModel::Type::String.new
+          array_type = ActiveRecord::ConnectionAdapters::PostgreSQL::OID::Array.new(texts)
+          ActiveRecord::Relation::QueryAttribute.new(name, values.map { |value| type.serialize(value) }, array_type)
         end
 
         def self.quote(record_class, column)
