@@ -186,8 +186,9 @@ class PostProjector < Sequent::Projector
 end
 ```
 
-The default `EventPublisher` publishes events to every registered projector, whatever its state.
-To publish events only to active projectors, configure the `ActiveProjectorsEventPublisher`:
+The default event publisher publishes events to every registered projector, whatever its state.
+To publish events only to active projectors, wrap it in an `ActiveProjectorsEventPublisher`, which
+wraps `StagedEventPublisher.with_phases` unless it is given another event publisher:
 
 ```ruby
 Sequent.configure do |config|

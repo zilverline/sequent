@@ -351,7 +351,9 @@ same API behaves differently), `Deprecated:`, `Feature:` and `Bug:`.
   `InlineEventPublisher` or `BulkEventPublisher` stage per phase, either
   right away or, for the deferred stages, when the `CommandService` has
   no more commands queued (using the new `defer_events` and
-  `handle_deferred_events`).
+  `handle_deferred_events`). The `inline` phase passes each event to the
+  projectors before the workflows. See [Event
+  publishers](https://www.sequent.io/docs/upgrade-guide.html#event-publishers).
 
 - Behaviour: the event publishers match each event handler once per
   event class, or once per event for handlers with other matchers, and
@@ -378,12 +380,14 @@ same API behaves differently), `Deprecated:`, `Feature:` and `Bug:`.
   subclasses that override `process_event` must move this to a stage.
   Overriding how the `EventPublisher` dispatches events has no effect
   anymore. `EventPublisher::PublishEventError` is
-  `Sequent::Core::PublishEventError`.
+  `Sequent::Core::PublishEventError`. See [Event
+  publishers](https://www.sequent.io/docs/upgrade-guide.html#event-publishers).
 
 - Breaking: `MessageHandler#dispatch_message` is removed, since it is
   not invoked for batch handler blocks; use the handler hooks instead.
   `handle_message` and the new `handle_messages` return the number of
-  handler blocks invoked and take an `on_error` callable.
+  handler blocks invoked and take an `on_error` callable. See [Event
+  publishers](https://www.sequent.io/docs/upgrade-guide.html#event-publishers).
 
 - Deprecated: `Sequent::Core::Oj` warns, once, and calls
   `Sequent::Core::Json`. Use `Sequent::Core::Json`.
@@ -514,7 +518,8 @@ same API behaves differently), `Deprecated:`, `Feature:` and `Bug:`.
   events one at a time, projectors before workflows; and `before_commit`
   workflows handle the events of all commands in the transaction at
   once, after the queued commands. Autoregistration fails on a phase
-  without a stage.
+  without a stage. See [Event handler
+  phases](https://www.sequent.io/docs/concepts/event-handler-phases.html).
 
   ```ruby
   class PostIndexWorkflow < Sequent::Workflow
@@ -536,7 +541,8 @@ same API behaves differently), `Deprecated:`, `Feature:` and `Bug:`.
   Autoregistration fails on a lifetime that the phase does not allow,
   and on a registration that does not match the lifetime. Code that
   looks for instances in `Sequent.configuration.event_handlers` must use
-  `event_handler_classes` instead.
+  `event_handler_classes` instead. See
+  [Lifetimes](https://www.sequent.io/docs/concepts/event-handler-phases.html#lifetimes).
 
 - Feature: message handlers can handle a batch of messages at once
   using `on_batch`. `handle_messages` passes consecutive matching
@@ -560,7 +566,10 @@ same API behaves differently), `Deprecated:`, `Feature:` and `Bug:`.
   of the earlier events. Autoregistration and publishing fail when a
   registered projector instance uses a `BufferedPersistor`, since
   nothing flushes it. Buffering is opt-in for `inline` projectors: set
-  `self.lifetime = :command` in their base class.
+  `self.lifetime = :command` in their base class, and see [Buffered
+  projectors](https://www.sequent.io/docs/upgrade-guide.html#buffered-projectors)
+  for what code that reads projections must take into account. See
+  [Buffering](https://www.sequent.io/docs/concepts/event-handler-phases.html#buffering).
 
 - Bug: the `on_progress` callback of a replay received `nil` for the
   aggregate id of every replayed event, since the replay only selects

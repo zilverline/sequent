@@ -118,7 +118,7 @@ schema is changed by ActiveRecord migrations and projectors are replayed in the 
    schema with new migrations, and replay the projectors whose tables they change.
 
 Without a `migrations_class` the version of a projector is 1, unless the projector sets
-`self.version`. The `projector_states` table is empty after the upgrade. The default `EventPublisher`
+`self.version`. The `projector_states` table is empty after the upgrade. The default event publisher
 does not read it, but the `ActiveProjectorsEventPublisher` skips every projector without an active
 version. Before configuring it, mark the registered projectors active once:
 
@@ -223,18 +223,75 @@ an alternative to an `event_publisher`. `ViewSchema#replay!` moved to
 `Sequent::Migrations::EventReplayer`, and its `projectors:` keyword is a required
 `projector_classes:`.
 
-A custom event publisher that overrides private methods of `Sequent::Core::EventPublisher` must
-follow their new signatures:
-
-- `process_event(event)` is `process_event(event_handlers, event)`.
-- The former `process_events`, which handled the queued events, is
-  `process_events_if_not_already_processing`. Override that one instead.
-- A new `process_events(event_handlers, events)` handles a batch of events. This is what
-  `ActiveProjectorsEventPublisher` overrides.
-- The events queue is an `Array` instead of a `Queue`.
-
 A `ProjectorMigrationError` raised by an event handler is raised as is, instead of wrapped in a
 `PublishEventError`.
+
+### Event publishers
+
+The default event publisher is `Sequent::Core::StagedEventPublisher.with_phases`. It publishes the
+events of each command in [phases](/docs/concepts/event-handler-phases.html): `bulk`, `inline` and
+`before_commit`. Every projector and workflow has the `inline` phase unless it declares another, and the
+`inline` phase handles the events like the `EventPublisher` did: one event at a time, now with the
+projectors before the workflows for each event. Events published while handling events are still
+queued and handled afterwards.
+
+`Sequent::Core::EventPublisher` is deprecated. It warns once and publishes using a `StagedEventPublisher`
+with a single `InlineEventPublisher` stage, to all event handlers whatever their phase. Configure
+`StagedEventPublisher.with_phases` instead. Overriding its private methods, such as `process_event` or
+`process_events`, no longer changes how events are dispatched: write a stage instead, a class that
+includes `Sequent::Core::Helpers::EventHandlerDispatch` and implements
+`process_events(event_handlers, events)`, as `InlineEventPublisher` and `BulkEventPublisher` do.
+`EventPublisher::PublishEventError` is `Sequent::Core::PublishEventError`.
+
+The `ActiveProjectorsEventPublisher` is no longer a subclass of the `EventPublisher` but wraps an event
+publisher, `StagedEventPublisher.with_phases` unless it is given another, and passes it the event
+handlers without the inactive projectors:
+
+```ruby
+Sequent.configure do |config|
+  config.event_publisher = Sequent::Core::ActiveProjectorsEventPublisher.new
+end
+```
+
+A subclass that overrides `process_event` must move this to a stage.
+
+`MessageHandler#dispatch_message` is removed, since a batch handler declared with `on_batch` does not go
+through it. Projectors, workflows and command handlers that overrode it to run code around each
+handler can use the [handler hooks](/docs/concepts/advanced.html#hooks-around-message-handlers).
+Code that called it to handle messages calls `handle_message` or `handle_messages`, which pass the
+messages to the `on` and `on_batch` handlers in order and return the number of handler blocks invoked.
+
+Code that looked for event handler instances in `Sequent.configuration.event_handlers` must use
+`event_handler_classes`, since an event handler with the `:command` or `:transaction`
+[lifetime](/docs/concepts/event-handler-phases.html#lifetimes) is registered as a class.
+
+### Buffered projectors
+
+Projectors write through the `ActiveRecordPersistor`, as before, unless they have the `:command` or
+`:transaction` [lifetime](/docs/concepts/event-handler-phases.html#lifetimes). Giving them one, for example in their base class, makes them buffer their changes
+and write them using fewer statements:
+
+```ruby
+class ApplicationProjector < Sequent::Projector
+  self.abstract_class = true
+  self.lifetime = :command
+end
+```
+
+The workflows, the next commands and the commit see the same projections as before (see [When the
+changes are written](/docs/concepts/event-handler-phases.html#when-the-changes-are-written)). Before
+opting in, check for code that reads the records of a projection while the events of a command are being
+published, other than in a workflow:
+
+- A projector that reads the table of another projector does not see its pending changes. A projector
+  should only read the tables it manages, since it is replayed on its own.
+- A registered projector instance, as in `config.event_handlers = [PostProjector.new]`, fails to publish
+  with a `BufferedPersistor`. Register the class, or let autoregistration do it.
+- A spec that creates a projector, lets it handle events and then reads the records using ActiveRecord
+  must call `flush` on the projector first, or create it with
+  `Sequent::Core::Persistors::ActiveRecordPersistor.new`.
+- A projector that keeps state in instance variables between commands loses it, since it gets a new
+  instance for every command, or with `:transaction` for every transaction.
 
 ### From Oj to json
 
