@@ -214,9 +214,9 @@ The Records of such a class can then only be written by Projectors:
 
 Avoid callbacks that run when writing Records (like `before_save` or `after_commit`) and validations
 in such a Record class. These only run when a Projector saves a Record using the
-`ActiveRecordPersistor`. They do not run with the `ReplayOptimizedPostgresPersistor` or the
-`UnbufferedPersistor`, so their logic belongs in the Projector, where it runs whichever persistor
-is used. Callbacks that run when reading Records, like `after_find` and
+`ActiveRecordPersistor`. They do not run with the `ReplayOptimizedPostgresPersistor`, the
+`UnbufferedPersistor` or the `BufferedPersistor`, so their logic belongs in the Projector, where it
+runs whichever persistor is used. Callbacks that run when reading Records, like `after_find` and
 `after_initialize`, are fine. A spec can check this for all Record classes of Projections using the
 `have_no_write_callbacks` matcher of `Sequent::Test::ProjectionRecordHelpers`, which ignores the
 callbacks ActiveRecord adds itself, for instance for associations:
@@ -334,6 +334,78 @@ Autoregistration creates Projectors without an argument, so these use the `Activ
 Sequent checks the persistors with the same specs. They store the same values, defaults and timestamps,
 and read and update Records the same way, so one can replace another without changing the
 projected data.
+
+### BufferedPersistor
+
+The `BufferedPersistor` keeps the changes of a Projector in a buffer and writes them when it is
+flushed. It keeps Records as structs and creates them the same way as the
+[`UnbufferedPersistor`](#unbufferedpersistor). It also reads and updates Records the same way, using
+`StructRecordSupport`, which both include.
+
+It executes the buffered statements in the order in which they were made, except that:
+
+- Records of the same Record class created in a table, without another statement on that table in
+  between, are inserted together, with one multi-row insert for each run of Records with the same columns.
+- Updates of the same Records, with where clauses that bind the same values, are combined into one
+  update. A Projector that changes one column of a Record per Event can then execute one update for
+  all Events of the batch.
+
+An update is only combined with an earlier one when it can be moved before the statements in
+between, because they cannot affect each other. This is decided on the column names only, without
+comparing values: an update moves before an earlier update of the same table when neither changes a
+column the other uses. Statements on different tables are assumed not to affect each other. An
+update with a where clause that is not a plain value, like a range, is never combined or moved.
+
+Only the end state of the rows counts, as with the `ReplayOptimizedPostgresPersistor`, which keeps
+Records in memory and only writes their final state with `COPY`. Combined and moved statements can
+show a different state in between to checks across rows: unique and exclusion constraints that are
+not deferred, foreign keys, triggers (a replay never fires update or delete triggers either), row
+level security policies, and generated columns used in a where clause. A Projector whose tables rely
+on those uses the `UnbufferedPersistor`. When a flush fails after statements were moved, its error
+says so.
+
+Reading a table with pending changes first flushes the whole buffer, in order, so the read sees the
+changes, including the columns the database computes for created Records. Reading a table without
+pending changes reads from the database directly. `execute_sql` also flushes the buffer before it
+executes the statement.
+
+A flush sets the primary key and the other columns that the database computes of the Records it
+creates, so they can be deleted after the flush. Deleting a created Record before the flush removes
+it from the buffer.
+
+A `BufferedPersistor` is meant for one batch of Events. Create a new one, and a new Projector, for
+every batch, and flush it after handling the Events, in the same transaction. Changes that are not
+flushed are lost.
+
+#### When buffering pays off
+
+Buffering saves a round trip to the database for every statement it combines, so it pays off for
+Projectors that write the same Records several times per batch, or create many Records of one table:
+for example a Projector that sets one column per Event. It pays off less the more often the buffer is
+flushed before a batch ends, because a Projector reads a table with pending changes or an event
+handler reads its Records in between.
+
+`benchmarks/unbuffered_persistor.rb` runs a workload shaped like a Projector: per aggregate a Record is
+created, updated with `update_all_records` several times, updated once with `update_record` (read,
+change and write), read back, and every tenth Record is deleted, with the statements of 100 aggregates
+in one transaction. Its write-only variant leaves out the reads. One run with 5,000 aggregates, on a
+development machine with PostgreSQL on the same host:
+
+| Persistor               | Projector workload   | Write-only workload   |
+|-------------------------|----------------------|-----------------------|
+| `ActiveRecordPersistor` | 1193 µs/operation    | 557 µs/operation      |
+| `UnbufferedPersistor`   | 534 µs/operation     | 459 µs/operation      |
+| `BufferedPersistor`     | 318 µs/operation     | 155 µs/operation      |
+
+In the Projector workload the two reads per aggregate flush the buffer twice, which leaves the
+`BufferedPersistor` about 1.7 times as fast as the `UnbufferedPersistor`; without reads it is about
+3 times as fast. The absolute numbers depend on the machine and vary between runs (the
+`ActiveRecordPersistor` most), so compare persistors within one run:
+
+```bash
+ruby benchmarks/unbuffered_persistor.rb 5000 active_record unbuffered buffered \
+  active_record_writes unbuffered_writes buffered_writes
+```
 
 ## Known limitations
 
