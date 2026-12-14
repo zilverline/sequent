@@ -38,28 +38,36 @@ module Sequent
           ##
           # Inserts the records, and returns the +ActiveRecord::Result+ with the values of the +returning+ columns.
           # Columns without a value that the database can default are left out of the statement, so consecutive
-          # records with different columns are inserted by separate statements, which keeps their order.
+          # records with different columns are inserted by separate statements, which keeps their order. Separate
+          # statements are executed in a transaction, so either all records are inserted or none.
           def execute(returning: false)
+            slices = slices_to_insert
+            if slices.size > 1
+              record_class.transaction { slices.map { |columns, rows| insert(columns, rows, returning) }.last }
+            elsif slices.one?
+              insert(*slices.first, returning)
+            end
+          end
+
+          private
+
+          def slices_to_insert
             default_columns = RecordStructs.record_class(record_class).default_columns
             rows = records.map do |record|
               record.to_h.reject do |column, value|
                 (type = default_columns[column]) && Statements.without_value?(type, value)
               end
             end
-            result = nil
-            rows.chunk_while { |row, next_row| row.keys == next_row.keys }.each do |group|
+            rows.chunk_while { |row, next_row| row.keys == next_row.keys }.flat_map do |group|
               columns = group.first.keys
-              each_slice(group, columns) { |slice| result = insert(columns, slice, returning) }
+              slices(group, columns).map { |slice| [columns, slice] }
             end
-            result
           end
 
-          private
+          def slices(rows, columns)
+            return rows.map { |row| [row] } if columns.empty?
 
-          def each_slice(rows, columns, &)
-            return rows.each { |row| yield [row] } if columns.empty?
-
-            rows.each_slice(MAX_BIND_PARAMETERS / columns.size, &)
+            rows.each_slice(MAX_BIND_PARAMETERS / columns.size)
           end
 
           def insert(columns, rows, returning)
@@ -283,8 +291,10 @@ module Sequent
           ActiveRecord::Relation::QueryAttribute.new(name, values, type)
         end
 
-        def self.cached(*key, &)
-          SQL.compute_if_absent(key, &)
+        # The table name is part of the key, since it changes for the same record class, as during a view schema
+        # migration.
+        def self.cached(name, record_class, *key, &)
+          SQL.compute_if_absent([name, record_class, record_class.quoted_table_name, *key], &)
         end
 
         # Executes the +sql+ with the +binds+ through ActiveRecord, which prepares it when +prepare+ is true and

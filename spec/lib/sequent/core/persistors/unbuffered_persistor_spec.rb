@@ -86,6 +86,47 @@ describe Sequent::Core::Persistors::UnbufferedPersistor do
         [['a', nil, created_at], ['b', 2, created_at], ['c', nil, created_at + 1]],
       )
     end
+
+    it 'inserts none of the records when a later statement of the insert fails' do
+      exec_sql('CREATE UNIQUE INDEX ON unbuffered_persistor_records (name)')
+
+      expect do
+        persistor.create_records(record_class, [{name: 'a', created_at:}, {name: 'a', amount: 2, created_at:}])
+      end.to raise_error(ActiveRecord::RecordNotUnique)
+      expect(record_class.count).to eq 0
+    end
+
+    context 'when the table name of the record class changes' do
+      before do
+        exec_sql(<<~SQL)
+          DROP TABLE IF EXISTS unbuffered_persistor_other_records;
+          CREATE TABLE unbuffered_persistor_other_records (LIKE unbuffered_persistor_records INCLUDING ALL);
+        SQL
+      end
+
+      after do
+        record_class.table_name = 'unbuffered_persistor_records'
+        record_class.reset_column_information
+        exec_sql('DROP TABLE IF EXISTS unbuffered_persistor_other_records')
+      end
+
+      it 'writes and reads the new table' do
+        create('a')
+        persistor.update_all_records(record_class, {name: 'a'}, {amount: 1})
+        persistor.get_record(record_class, name: 'a')
+        persistor.delete_all_records(record_class, name: 'b')
+
+        record_class.table_name = 'unbuffered_persistor_other_records'
+        create('b')
+        create('c')
+        persistor.update_all_records(record_class, {name: 'b'}, {amount: 2})
+        persistor.delete_all_records(record_class, name: 'c')
+
+        expect(persistor.get_record(record_class, name: 'b')&.amount).to eq 2
+        expect(record_class.pluck(:name, :amount)).to eq [['b', 2]]
+        expect(exec_sql('SELECT name, amount FROM unbuffered_persistor_records').values).to eq [['a', 1]]
+      end
+    end
   end
 
   describe 'where clauses' do
