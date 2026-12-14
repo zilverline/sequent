@@ -31,9 +31,7 @@ module Sequent
 
         def create_record(record_class, values, &block)
           record = RecordStructs.create(record_class, values.symbolize_keys, &block)
-          returning = returning_columns(record_class, record)
-          result = Statements::Insert.new(record_class, record).execute(returning: returning.presence || false)
-          assign_returned_values(record_class, record, returning, result) if returning.present?
+          Statements::Insert.new(record_class, record, assign_computed: true).execute
           record
         end
 
@@ -75,24 +73,6 @@ module Sequent
 
         def write_update(statement)
           statement.execute
-        end
-
-        # Like ActiveRecord, the primary key and the other columns that the database computes are returned when
-        # inserting a record without a value for them, like the insert decides which columns get their default.
-        def returning_columns(record_class, record)
-          computed_columns = RecordStructs.record_class(record_class).computed_columns
-          columns = [*Array(record_class.primary_key).map(&:to_sym), *computed_columns]
-          columns.uniq.select do |column|
-            record.respond_to?(column) &&
-              Statements.without_value?(record_class.type_for_attribute(column.to_s), record[column])
-          end
-        end
-
-        def assign_returned_values(record_class, record, columns, result)
-          values = result.rows.first
-          columns.each_with_index do |column, index|
-            record[column] = record_class.type_for_attribute(column.to_s).deserialize(values[index])
-          end
         end
       end
     end

@@ -26,14 +26,18 @@ module Sequent
         # the prepared statement.
         SQL = Concurrent::Map.new
 
-        # Records created in the same table.
+        # Records created in the same table. With +assign_computed+, the records get the values the database computes
+        # for their primary key and other computed columns that were left to the database, like ActiveRecord sets them.
         class Insert
           attr_reader :record_class, :records
 
-          def initialize(record_class, *records)
+          def initialize(record_class, *records, assign_computed: false)
             @record_class = record_class
             @records = records
+            @assign_computed = assign_computed
           end
+
+          def table_name = record_class.table_name
 
           ##
           # Inserts the records, and returns the +ActiveRecord::Result+ with the values of the +returning+ columns, in
@@ -43,24 +47,52 @@ module Sequent
           def execute(returning: false)
             statements = statements_to_execute
             if statements.size > 1
-              record_class.transaction { statements.map { |statement| send(*statement, returning) }.last }
+              record_class.transaction { statements.map { |statement| insert(*statement, returning) }.last }
             elsif statements.one?
-              send(*statements.first, returning)
+              insert(*statements.first, returning)
             end
           end
 
           private
 
-          # The inserts as [method, columns, rows].
+          def insert(method, columns, rows, returning)
+            return send(method, columns, rows.map(&:last), returning) unless @assign_computed
+
+            computed = computed_columns(columns)
+            result = send(method, columns, rows.map(&:last), computed.presence || false)
+            assign(rows.map(&:first), computed, result) if computed.any?
+            result
+          end
+
+          # The primary key and the other columns that the database computes, which were left out of the insert.
+          def computed_columns(columns)
+            record_columns = RecordStructs.record_class(record_class)
+            computed = [*Array(record_class.primary_key).map(&:to_sym), *record_columns.computed_columns].uniq
+            computed & (record_columns.column_names.map(&:to_sym) - columns)
+          end
+
+          def assign(records, columns, result)
+            unless result.rows.size == records.size
+              fail "Inserting #{records.size} records into #{table_name} returned #{result.rows.size} rows"
+            end
+
+            types = columns.map { |column| record_class.type_for_attribute(column.to_s) }
+            records.zip(result.rows) do |record, values|
+              columns.each_with_index { |column, index| record[column] = types[index].deserialize(values[index]) }
+            end
+          end
+
+          # The inserts as [method, columns, [[record, row]]].
           def statements_to_execute
             default_columns = RecordStructs.record_class(record_class).default_columns
             rows = records.map do |record|
-              record.to_h.reject do |column, value|
+              row = record.to_h.reject do |column, value|
                 (type = default_columns[column]) && Statements.without_value?(type, value)
               end
+              [record, row]
             end
-            rows.chunk_while { |row, next_row| row.keys == next_row.keys }.flat_map do |group|
-              columns = group.first.keys
+            rows.chunk_while { |(_, row), (_, next_row)| row.keys == next_row.keys }.flat_map do |group|
+              columns = group.first.last.keys
               if group.size > 1 && Statements.unnestable?(record_class, columns)
                 [[:insert_unnest, columns, group]]
               else
