@@ -39,6 +39,24 @@ module Sequent
 
           def table_name = record_class.table_name
 
+          def mergeable? = true
+
+          def merge(later)
+            return false unless later.is_a?(Insert) && later.record_class == record_class
+
+            records.concat(later.records)
+            true
+          end
+
+          ##
+          # Removes the +record+, compared by identity, and returns whether it was one of the records.
+          def remove(record)
+            !records.reject! { |pending| pending.equal?(record) }.nil?
+          end
+
+          # Moving past an insert of another record class on the same table would change the order of the rows.
+          def independent_of?(_earlier) = false
+
           ##
           # Inserts the records, and returns the +ActiveRecord::Result+ with the values of the +returning+ columns, in
           # the order of the records. Columns without a value that the database can default are left out of the
@@ -135,12 +153,47 @@ module Sequent
         end
 
         class Update
-          attr_reader :record_class, :where_clause, :updates
+          attr_reader :record_class, :where_clause, :updates, :where_columns, :update_columns, :where_values
 
           def initialize(record_class, where_clause, updates)
             @record_class = record_class
             @where_clause = where_clause
             @updates = updates
+
+            return unless Statements.conditions(record_class, where_clause) && sql_updates?
+
+            @where_clause = where_clause.stringify_keys
+            @updates = updates.stringify_keys
+            @where_values = Statements.database_values(record_class, Statements.conditions(record_class, @where_clause))
+            @where_columns = @where_clause.keys.to_set
+            @update_columns = @updates.keys.to_set
+            @combinable = !@where_columns.intersect?(@update_columns)
+          end
+
+          def table_name = record_class.table_name
+
+          def mergeable? = combinable?
+
+          # Whether this update can be combined with other updates, or moved before them. This is only possible when
+          # it is written as SQL with binds, and does not change a column of its own where clause. An update that is
+          # left to ActiveRecord can use anything, so it stays where it is.
+          def combinable? = @combinable || false
+
+          def merge(later)
+            return false unless combinable? && later.is_a?(Update) && later.combinable?
+            return false unless later.record_class == record_class && later.where_values == where_values
+
+            @updates = updates.merge(later.updates)
+            @update_columns = @updates.keys.to_set
+            true
+          end
+
+          def independent_of?(earlier)
+            return false unless combinable? && earlier.is_a?(Update) && earlier.combinable?
+
+            !update_columns.intersect?(earlier.update_columns) &&
+              !update_columns.intersect?(earlier.where_columns) &&
+              !earlier.update_columns.intersect?(where_columns)
           end
 
           def execute
@@ -178,6 +231,15 @@ module Sequent
             @record_class = record_class
             @where_clause = where_clause
           end
+
+          def table_name = record_class.table_name
+
+          def mergeable? = false
+
+          def merge(_later) = false
+
+          # Deletes do not affect each other.
+          def independent_of?(earlier) = earlier.is_a?(Delete)
 
           def execute
             conditions = Statements.conditions(record_class, where_clause)
@@ -285,6 +347,16 @@ module Sequent
 
         def self.scalar?(value)
           SCALARS.any? { |scalar| value.is_a?(scalar) }
+        end
+
+        # The values of the conditions as they are bound, by column, to compare where clauses: values that Ruby
+        # considers equal, like 1 and 1.0, can select different rows, as in a text column.
+        def self.database_values(record_class, conditions)
+          conditions.to_h do |name, value, kind|
+            type = record_class.type_for_attribute(name)
+            values = Array(value).map { |element| type.serialize(type.cast(element)) }
+            [name, [kind, value.is_a?(Array) ? values : values.first]]
+          end
         end
 
         def self.shape(conditions)

@@ -8,9 +8,9 @@ module Sequent
   module Core
     module Persistors
       #
-      # The methods of persistors that keep records as structs, like the +UnbufferedPersistor+. It reads records and
-      # updates them with a read-modify-write: +save+ yields a record to the caller and writes the columns the caller
-      # changed as an +Update+ by primary key.
+      # The methods shared by persistors that keep records as structs, the +UnbufferedPersistor+ and the
+      # +BufferedPersistor+. It reads records and updates them with a read-modify-write: +save+ yields a record to the
+      # caller and writes the columns the caller changed as an +Update+ by primary key.
       #
       # Including classes implement +create_record+; +select_records+, which reads records as structs using
       # +Statements::Select+; and +write_update+, which receives the +Statements::Update+ for a changed record.

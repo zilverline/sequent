@@ -474,6 +474,10 @@ same API behaves differently), `Deprecated:`, `Feature:` and `Bug:`.
   like the `ActiveRecordPersistor`, without instantiating records. See
   [UnbufferedPersistor](https://www.sequent.io/docs/concepts/projector.html#unbufferedpersistor).
 
+- Feature: a new `BufferedPersistor` buffers the changes of a projector until
+  it is flushed, and combines inserts and updates. See
+  [BufferedPersistor](https://www.sequent.io/docs/concepts/projector.html#bufferedpersistor).
+
 - Bug: the `on_progress` callback of a replay received `nil` for the
   aggregate id of every replayed event, since the replay only selects
   the event type and JSON. The ids are taken from the events.
