@@ -29,7 +29,7 @@ module Sequent
       end
 
       def self.projectors
-        Sequent.configuration.event_handlers.grep(Migratable).map(&:class)
+        Sequent.configuration.event_handler_classes.select { |handler_class| handler_class.include?(Migratable) }
       end
 
       def self.included(host_class)
@@ -103,19 +103,91 @@ module Sequent
         attr_accessor :abstract_class, :skip_autoregister
       end
 
-      def initialize(persistor = Sequent::Core::Persistors::ActiveRecordPersistor.new)
+      attr_reader :persistor
+
+      def initialize(persistor = default_persistor)
         ensure_valid!
         @persistor = persistor
       end
 
-      def self.on(*args, **opts, &block)
-        fail ArgumentError, 'only type based event handlers are allowed for projectors' unless args.all?(Class)
+      ##
+      # The persistor of a projector that is created without a persistor: a +BufferedPersistor+ for a
+      # projector with the +:command+ or +:transaction+ lifetime, which the event publisher instantiates and
+      # flushes, and an +ActiveRecordPersistor+ for one with the +:singleton+ lifetime. Override this method to
+      # use another persistor.
+      def default_persistor
+        if Helpers::EventHandlers.registered_as_class?(self.class)
+          Sequent::Core::Persistors::BufferedPersistor.new
+        else
+          Sequent::Core::Persistors::ActiveRecordPersistor.new
+        end
+      end
 
+      ##
+      # The phase in which this projector handles events, see +StagedEventPublisher.with_phases+.
+      # Either +:inline+ (the default) to handle each event in turn, or +:bulk+ to handle all
+      # events of a command at once, before the +inline+ projectors and workflows:
+      #
+      #   class MyProjector < Sequent::Projector
+      #     self.phase = :bulk
+      #
+      #     on_batch MyEvent do |events|
+      #       create_records(MyRecord, events.map { |event| {aggregate_id: event.aggregate_id} })
+      #     end
+      #   end
+      #
+      # A projector with the +:command+ lifetime uses a +BufferedPersistor+ by default (see
+      # +default_persistor+), so the records created in the same table are inserted using a single
+      # statement and the updates of the same records are combined. The event publisher writes the
+      # changes before a workflow handles an event, and after the events of a command, and the
+      # persistor before the projector reads a table with pending changes.
+      #
+      # Do not use a deferred phase like +before_commit+ for a projector, since the command handlers
+      # of the next commands use its projections.
+      class_attribute :phase, instance_writer: false, default: :inline
+
+      ##
+      # The lifetime of the instances of this projector. With the +:singleton+ lifetime a single instance is
+      # registered, which handles the events of every command and thread, and uses an
+      # +ActiveRecordPersistor+ by default. With the +:command+ lifetime the class is registered, and the
+      # event publisher creates a new instance for the events of every command, like a controller is created
+      # for every request. With the +:transaction+ lifetime the instance handles the events of all commands
+      # of the transaction, so it can keep state across these. With either one it uses a +BufferedPersistor+
+      # by default, which is then never shared between threads or transactions. Without a lifetime, projectors
+      # in the +bulk+ phase have the +:command+ lifetime, and all others the +:singleton+ lifetime. To buffer
+      # the changes of all projectors, set the lifetime in their base class:
+      #
+      #   class ApplicationProjector < Sequent::Projector
+      #     self.abstract_class = true
+      #     self.lifetime = :command
+      #   end
+      class_attribute :lifetime, instance_writer: false, default: nil
+
+      def self.on(*args, **opts, &block)
+        ensure_type_based_handler!(args)
         super
       end
 
+      def self.on_batch(*args, **opts, &block)
+        ensure_type_based_handler!(args)
+        super
+      end
+
+      def self.ensure_type_based_handler!(args)
+        fail ArgumentError, 'only type based event handlers are allowed for projectors' unless args.all?(Class)
+      end
+      private_class_method :ensure_type_based_handler!
+
       def self.replay_persistor
         nil
+      end
+
+      def self.ensure_valid!
+        if managed_tables.nil?
+          fail <<~EOS.chomp
+            A Projector must manage at least one table. Did you forget to add `managed_tables` to #{self}?
+          EOS
+        end
       end
 
       # Writing using the persistor is allowed for the records of projections (see +ProjectionWrites+).
@@ -199,11 +271,7 @@ module Sequent
       end
 
       def ensure_valid!
-        if self.class.managed_tables.nil?
-          fail <<~EOS.chomp
-            A Projector must manage at least one table. Did you forget to add `managed_tables` to #{self.class}?
-          EOS
-        end
+        self.class.ensure_valid!
       end
     end
   end

@@ -68,7 +68,7 @@ module Sequent
       ##
       # Records which Projector's and Workflow's are executed
       #
-      class RecordingEventPublisher < Sequent::Core::EventPublisher
+      class RecordingEventPublisher < Sequent::Core::InlineEventPublisher
         attr_reader :projectors, :workflows
 
         def initialize(result)
@@ -76,8 +76,16 @@ module Sequent
           @result = result
         end
 
-        def process_event(event_handlers, event)
-          event_handlers.map(&:class).each do |handler_class|
+        private
+
+        # Records the event handler classes without instantiating them.
+        def process_events(event_handlers, events, **)
+          handler_classes = event_handlers.map { |handler| Sequent::Core::Helpers::EventHandlers.handler_class(handler) }
+          events.each { |event| process_event(handler_classes, event) }
+        end
+
+        def process_event(handler_classes, event)
+          handler_classes.each do |handler_class|
             next unless handler_class.handles_message?(event)
 
             if handler_class < Sequent::Workflow
@@ -88,7 +96,7 @@ module Sequent
               fail "Unrecognized event_handler #{handler_class} called for event #{event.class}"
             end
           rescue StandardError
-            raise PublishEventError.new(handler_class, event)
+            raise Sequent::Core::PublishEventError.new(handler_class, event)
           end
         end
       end

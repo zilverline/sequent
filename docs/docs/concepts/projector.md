@@ -282,7 +282,8 @@ Writing Records using SQL directly (like `ActiveRecord::Base.connection.execute`
 ## Persistors
 
 A Projector writes its Records through a persistor. During normal operation this is the
-`ActiveRecordPersistor`. A [replay](migrations.html) uses a new instance of the
+`ActiveRecordPersistor`, or the `BufferedPersistor` for a Projector with the `:command` or `:transaction`
+lifetime, see [Buffering](event-handler-phases.html#buffering). A [replay](migrations.html) uses a new instance of the
 `online_replay_persistor_class` for the initial replay, and of the `offline_replay_persistor_class`
 for catching up and going live. Both are the `ActiveRecordPersistor` by default. A persistor that
 batches its writes, like the `ReplayOptimizedPostgresPersistor`, writes them in `flush`.
@@ -329,7 +330,18 @@ Sequent.configure do |config|
 end
 ```
 
-Autoregistration creates Projectors without an argument, so these use the `ActiveRecordPersistor`.
+A Projector created without a persistor, as autoregistration does, uses its `default_persistor`, see
+[Buffering](event-handler-phases.html#buffering). A base class of the Projectors can override it:
+
+```ruby
+class ApplicationProjector < Sequent::Projector
+  self.abstract_class = true
+
+  def default_persistor
+    Sequent::Core::Persistors::UnbufferedPersistor.new
+  end
+end
+```
 
 Sequent checks the persistors with the same specs. They store the same values, defaults and timestamps,
 and read and update Records the same way, so one can replace another without changing the
@@ -375,7 +387,8 @@ it from the buffer.
 
 A `BufferedPersistor` is meant for one batch of Events. Create a new one, and a new Projector, for
 every batch, and flush it after handling the Events, in the same transaction. Changes that are not
-flushed are lost.
+flushed are lost. The event publisher does this for Projectors with the `:command` or `:transaction`
+lifetime, see [Buffering](event-handler-phases.html#buffering).
 
 #### When buffering pays off
 

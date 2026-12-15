@@ -8,7 +8,9 @@ tasks run by Workflows are:
 1. Execute other [Commands](command.html)
 2. Schedule something to run in the background
 
-In Sequent, Workflows are committed in the same transaction as committing the Events.
+In Sequent, Workflows are committed in the same transaction as committing the Events. By default a
+Workflow handles each Event right after the Projectors, and a Workflow that needs the Events of the whole
+transaction declares the `before_commit` phase, see [Event handler phases](event-handler-phases.html).
 
 Since Workflows have nothing to do with Projections they **do not** run when doing a [Migration](migrations.html).
 

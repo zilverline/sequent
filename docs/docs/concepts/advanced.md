@@ -346,7 +346,7 @@ they are declared, then the around hooks (the first declared hook is the outermo
 block and the after hooks. Like ActiveModel callbacks, the after hooks do not run when an
 exception propagates from the handler block or the around hooks. An around hook that rescues the
 exception, or skips the handler block, completes the invocation, so the after hooks do run then.
-Hooks are inherited by subclasses. Prefer these hooks over overriding `dispatch_message`.
+Hooks are inherited by subclasses.
 
 The handler blocks are methods, so `return` in a handler block only leaves that block, and a
 block with more required parameters than the message raises an `ArgumentError`.
