@@ -569,6 +569,10 @@ same API behaves differently), `Deprecated:`, `Feature:` and `Bug:`.
   that configuration too. Copying a `Configuration` with `dup` now copies
   these lists.
 
+- Bug: `sequent new` failed with `No such file or directory` when run
+  from the installed gem, since it copied a `.ruby-version` that the gem
+  does not contain. It now writes the version of the Ruby it runs on.
+
 # Changelog 8.2.0
 
 - The sequent gem now uses ActiveRecord migrations to handle the

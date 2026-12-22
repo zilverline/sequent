@@ -2,6 +2,8 @@
 
 require 'spec_helper'
 require 'fileutils'
+require 'open3'
+require 'rubygems/package'
 
 describe Sequent::Generator::Project do
   let(:tmp_path) { 'tmp/sequent-generator-spec' }
@@ -41,9 +43,24 @@ describe Sequent::Generator::Project do
     ).to be_truthy
   end
 
-  it 'copies the ruby-version to .ruby-version' do
+  it 'writes the Ruby version it runs on to .ruby-version' do
     execute
-    expect(Pathname.new('blog-with_special-symbols/.ruby-version')).to exist
+    expect(File.read('blog-with_special-symbols/.ruby-version')).to eq("#{RUBY_VERSION}\n")
+  end
+
+  it 'generates a project with the files of the built gem' do
+    gem_root = File.expand_path('../../../..', __dir__)
+    gem_file = File.expand_path('sequent.gem')
+    gem_dir = File.expand_path('installed-gem')
+    _, status = Open3.capture2e('gem', 'build', 'sequent.gemspec', '--output', gem_file, chdir: gem_root)
+    expect(status).to be_success
+    Gem::Package.new(gem_file).extract_files(gem_dir)
+
+    output, status = Open3.capture2e(RbConfig.ruby, "#{gem_dir}/bin/sequent", 'new', 'blog')
+
+    expect(status).to be_success, output
+    expect(File.read('blog/.ruby-version')).to eq("#{RUBY_VERSION}\n")
+    expect(Dir.children('blog/db/migrate')).to include('20250101000000_sequent_initial_schema.rb')
   end
 
   it 'copies the event store migrations and no other files of the gem into db' do
@@ -92,9 +109,6 @@ describe Sequent::Generator::Project do
         # framework is not fork-safe, so the child crashes while negotiating
         # (SIGSEGV in `_os_log_preferences_refresh`). We do not use GSSAPI here.
         export PGGSSENCMODE=disable
-
-        ruby_version=$(ruby -v | awk '{print $2}' | grep -o '^[0-9.]*')
-        echo "$ruby_version" > .ruby-version
 
         export BUNDLE_GEMFILE=./Gemfile
         gem install bundler

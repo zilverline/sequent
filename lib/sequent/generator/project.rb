@@ -16,6 +16,7 @@ module Sequent
 
         make_directory
         copy_files
+        write_ruby_version
         rename_app_file
         replace_app_name
       end
@@ -27,11 +28,15 @@ module Sequent
       end
 
       def copy_files
-        ['.ruby-version', 'db/migrate'].each do |file|
-          FileUtils.mkdir_p(File.dirname("#{path}/#{file}"))
-          FileUtils.copy_entry(File.expand_path("../../../#{file}", __dir__), "#{path}/#{file}")
-        end
+        FileUtils.mkdir_p("#{path}/db")
+        FileUtils.copy_entry(File.expand_path('../../../db/migrate', __dir__), "#{path}/db/migrate")
         FileUtils.copy_entry(File.expand_path('template_project', __dir__), path)
+      end
+
+      # The gem does not contain the repository's .ruby-version, since gem build leaves out dotfiles and only
+      # packages lib and db.
+      def write_ruby_version
+        File.write("#{path}/.ruby-version", "#{RUBY_VERSION}\n")
       end
 
       def rename_app_file
